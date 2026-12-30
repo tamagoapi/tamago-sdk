@@ -1,0 +1,192 @@
+{
+  "shows": "Each failure is handed on under its own kind and never tried again.",
+  "caller": [
+    {
+      "calls": "utmvc",
+      "with": {
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script": "var madeUpUtmvcScript = 1;",
+        "session_ids": [
+          "made-up-session-1",
+          "made-up-session-2"
+        ]
+      },
+      "gets": {
+        "failure": "api_key_refused",
+        "status": 401,
+        "message": "API key refused."
+      }
+    },
+    {
+      "calls": "utmvc",
+      "with": {
+        "user_agent": "made-up user agent",
+        "script": "var madeUpUtmvcScript = 1;",
+        "session_ids": [
+          "made-up-session-1",
+          "made-up-session-2"
+        ]
+      },
+      "gets": {
+        "failure": "bad_request",
+        "status": 400,
+        "message": "`user_agent` is not a supported user agent: Tamago has no device fingerprint for it."
+      }
+    },
+    {
+      "calls": "utmvc",
+      "with": {
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script": "var madeUpUtmvcScript = 1;",
+        "session_ids": [
+          "made-up-session-1",
+          "made-up-session-2"
+        ]
+      },
+      "gets": {
+        "failure": "out_of_requests",
+        "status": 402,
+        "message": "Out of requests."
+      }
+    },
+    {
+      "calls": "utmvc",
+      "with": {
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script": "var madeUpUtmvcScript = 1;",
+        "session_ids": [
+          "made-up-session-1",
+          "made-up-session-2"
+        ]
+      },
+      "gets": {
+        "failure": "script_not_handled",
+        "status": 422,
+        "message": "Script not handled."
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/utmvc",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script": "var madeUpUtmvcScript = 1;",
+          "session_ids": [
+            "made-up-session-1",
+            "made-up-session-2"
+          ]
+        }
+      },
+      "answers_with": "api_key_refused",
+      "answer": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "api_key_refused",
+            "message": "API key refused."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/utmvc",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "user_agent": "made-up user agent",
+          "script": "var madeUpUtmvcScript = 1;",
+          "session_ids": [
+            "made-up-session-1",
+            "made-up-session-2"
+          ]
+        }
+      },
+      "answers_with": "bad_request",
+      "answer": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "bad_request",
+            "message": "`user_agent` is not a supported user agent: Tamago has no device fingerprint for it."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/utmvc",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script": "var madeUpUtmvcScript = 1;",
+          "session_ids": [
+            "made-up-session-1",
+            "made-up-session-2"
+          ]
+        }
+      },
+      "answers_with": "out_of_requests",
+      "answer": {
+        "status": 402,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "out_of_requests",
+            "message": "Out of requests."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/utmvc",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script": "var madeUpUtmvcScript = 1;",
+          "session_ids": [
+            "made-up-session-1",
+            "made-up-session-2"
+          ]
+        }
+      },
+      "answers_with": "script_not_handled",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "script_not_handled",
+            "message": "Script not handled."
+          }
+        }
+      }
+    }
+  ]
+}

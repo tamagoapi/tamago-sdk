@@ -1,0 +1,45 @@
+{
+  "shows": "A caller gets the rules as Tamago served them.",
+  "caller": [
+    {
+      "calls": "page_parsing_rules",
+      "with": {},
+      "gets": {
+        "form": 2,
+        "made_up_member": {
+          "sensor": [
+            "nothing this version can read"
+          ]
+        }
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "GET",
+        "path": "/v1/page-parsing-rules?form=1",
+        "headers": {
+          "x-api-key": "made-up API key"
+        }
+      },
+      "answers_with": "page_parsing_rules",
+      "made_up_rules": "unknown-form.json",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "form": 2,
+          "made_up_member": {
+            "sensor": [
+              "nothing this version can read"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

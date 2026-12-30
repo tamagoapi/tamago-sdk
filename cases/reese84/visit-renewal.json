@@ -1,0 +1,315 @@
+{
+  "shows": "Renewing is the caller's call: the same visit again, and one more payload. The SDK starts nothing by itself.",
+  "caller": [
+    {
+      "calls": "start_visit",
+      "with": {
+        "protection": "reese84",
+        "page_url": "https://www.example.com/",
+        "page": "<html><head><script>madeUpAddress = '/made-up/one?made=up'</script></head></html>",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+      },
+      "gets": {
+        "step": "fetch_script",
+        "url": "https://www.example.com/made-up/one?made=up"
+      }
+    },
+    {
+      "calls": "script_fetched",
+      "with": {
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "step": "send_payload",
+        "url": "https://www.example.com/made-up/one?made=www.example.com",
+        "method": "POST",
+        "content_type": "",
+        "body": "made-up payload 1"
+      }
+    },
+    {
+      "calls": "payload_sent",
+      "with": {
+        "answer": "{\"made_up_value\":\"made-up-token\",\"made_up_domain\":\"example.com\",\"made_up_seconds\":60}"
+      },
+      "gets": {
+        "step": "set_cookie",
+        "name": "made_up_cookie",
+        "value": "made-up-token",
+        "domain": "example.com",
+        "renew_in_seconds": 60
+      }
+    },
+    {
+      "calls": "start_visit",
+      "with": {
+        "protection": "reese84",
+        "page_url": "https://www.example.com/",
+        "page": "<html><head><script>madeUpAddress = '/made-up/one?made=up'</script></head></html>",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+      },
+      "gets": {
+        "step": "fetch_script",
+        "url": "https://www.example.com/made-up/one?made=up"
+      }
+    },
+    {
+      "calls": "script_fetched",
+      "with": {
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "step": "send_payload",
+        "url": "https://www.example.com/made-up/one?made=www.example.com",
+        "method": "POST",
+        "content_type": "",
+        "body": "made-up payload 2"
+      }
+    },
+    {
+      "calls": "payload_sent",
+      "with": {
+        "answer": "{\"made_up_value\":\"made-up-token\",\"made_up_domain\":\"example.com\",\"made_up_seconds\":60}"
+      },
+      "gets": {
+        "step": "set_cookie",
+        "name": "made_up_cookie",
+        "value": "made-up-token",
+        "domain": "example.com",
+        "renew_in_seconds": 60
+      }
+    }
+  ],
+  "site": [
+    {
+      "is_asked": {
+        "method": "GET",
+        "url": "https://www.example.com/"
+      },
+      "answers": {
+        "status": 200,
+        "body": "<html><head><script>madeUpAddress = '/made-up/one?made=up'</script></head></html>"
+      }
+    },
+    {
+      "is_asked": {
+        "method": "GET",
+        "url": "https://www.example.com/made-up/one?made=up"
+      },
+      "answers": {
+        "status": 200,
+        "body": "var madeUpReese84Script = 1;"
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "url": "https://www.example.com/made-up/one?made=www.example.com",
+        "body": "made-up payload 1"
+      },
+      "answers": {
+        "status": 200,
+        "body": "{\"made_up_value\":\"made-up-token\",\"made_up_domain\":\"example.com\",\"made_up_seconds\":60}"
+      }
+    },
+    {
+      "is_asked": {
+        "method": "GET",
+        "url": "https://www.example.com/"
+      },
+      "answers": {
+        "status": 200,
+        "body": "<html><head><script>madeUpAddress = '/made-up/one?made=up'</script></head></html>"
+      }
+    },
+    {
+      "is_asked": {
+        "method": "GET",
+        "url": "https://www.example.com/made-up/one?made=up"
+      },
+      "answers": {
+        "status": 200,
+        "body": "var madeUpReese84Script = 1;"
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "url": "https://www.example.com/made-up/one?made=www.example.com",
+        "body": "made-up payload 2"
+      },
+      "answers": {
+        "status": 200,
+        "body": "{\"made_up_value\":\"made-up-token\",\"made_up_domain\":\"example.com\",\"made_up_seconds\":60}"
+      }
+    }
+  ],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "GET",
+        "path": "/v1/page-parsing-rules?form=1",
+        "headers": {
+          "x-api-key": "made-up API key"
+        }
+      },
+      "answers_with": "page_parsing_rules",
+      "made_up_rules": "made-up.json",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "form": 1,
+          "protections": {
+            "reese84": {
+              "script_url": {
+                "find": "first_of",
+                "alternatives": [
+                  {
+                    "find": "script_text_between",
+                    "before": "madeUpAddress = '",
+                    "after": "'",
+                    "value_matches": "^/made-up/[a-z]+\\?made=[a-z]+$",
+                    "take": "last",
+                    "resolve_against": "page_url"
+                  },
+                  {
+                    "find": "script_src_without_type",
+                    "src_matches": "^/made-up-[a-z]+$",
+                    "src_length": 16,
+                    "take": "last",
+                    "resolve_against": "page_url"
+                  }
+                ]
+              },
+              "payload_post": {
+                "find": "post_payload_as_json",
+                "url": {
+                  "rule": "script_url",
+                  "replace_query": [
+                    {
+                      "name": "made",
+                      "host_of": "page_url"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "body": {
+                  "from": "payload"
+                }
+              },
+              "token_cookie": {
+                "find": "cookie_from_json_answer",
+                "answer_to": {
+                  "rule": "payload_post"
+                },
+                "name": "made_up_cookie",
+                "value": {
+                  "json_member": "made_up_value"
+                },
+                "domain": {
+                  "json_member": "made_up_domain"
+                },
+                "path": "/made-up",
+                "renew_after_seconds": {
+                  "json_member": "made_up_seconds"
+                }
+              },
+              "visit_done": {
+                "find": "json_answer_has",
+                "answer_to": {
+                  "rule": "payload_post"
+                },
+                "json_member": "made_up_value",
+                "ask_again_after_seconds": {
+                  "json_member": "made_up_seconds"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      },
+      "answers_with": "send_the_whole_script",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "send_the_whole_script",
+            "message": "Send the whole script."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script": "var madeUpReese84Script = 1;"
+        }
+      },
+      "answers_with": "payload",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "payload": "made-up payload 1",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      },
+      "answers_with": "payload",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "payload": "made-up payload 2"
+        }
+      }
+    }
+  ]
+}

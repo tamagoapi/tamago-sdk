@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class RepositoryChecks(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.start = Path(folder.name)
+        cls("prepare").prepare()
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        shutil.copytree(self.start, folder.name, dirs_exist_ok=True)
+        self.use(Path(folder.name))
+
+    def use(self, folder):
+        self.repo = folder / "sdk"
+        self.remote = folder / "remote"
+
+    def prepare(self):
+        self.use(self.start)
+        shutil.copytree(".", self.repo, ignore=shutil.ignore_patterns(
+            ".git", "target", "node_modules", "dist", ".venv", "__pycache__"))
+        self.git("init", "-q", "-b", "main")
+        self.git("init", "-q", "--bare", str(self.remote))
+        self.git("config", "user.name", "Tamago")
+        self.git("config", "user.email", "support@tamagoapi.com")
+        self.git("config", "core.hooksPath", ".githooks")
+        self.commit("Start")
+        self.run_command("./check", "files")
+        self.git("push", "-q", str(self.remote), "main")
+
+    def run_command(self, *args, reject=None, **env):
+        result = subprocess.run(args, cwd=self.repo, env={**os.environ, **env},
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode != 0, reject is not None, result.stderr or args)
+        self.assertIn(reject or "", result.stderr)
+        return result.stdout.strip()
+
+    def git(self, *args, **options):
+        return self.run_command("git", *args, **options)
+
+    def commit(self, message, **env):
+        self.git("add", ".")
+        tree = self.git("write-tree")
+        parent = ["-p", "HEAD"] if self.git("for-each-ref", "refs/heads") else []
+        tip = self.git("commit-tree", tree, *parent, "-m", message, **env)
+        self.git("update-ref", "HEAD", tip)
+
+    def refused(self, reason):
+        self.run_command("./check", "files", reject=reason)
+        self.git("push", "-q", str(self.remote), "main", reject=reason)
+        self.assertEqual(self.git("ls-remote", str(self.remote), "main").split()[0],
+                         self.git("rev-parse", "HEAD^"))
+
+    def test_author(self):
+        self.commit("Change", GIT_AUTHOR_EMAIL="other@example.com")
+        self.refused("unapproved author address")
+
+    def test_committer(self):
+        self.commit("Change", GIT_COMMITTER_EMAIL="other@example.com")
+        self.refused("unapproved committer address")
+
+    def test_coauthor(self):
+        self.commit("Change\n\n  Co-Authored-By: Test <support@tamagoapi.com>")
+        self.refused("co-author line")
+
+    def test_github_addresses(self):
+        self.commit("Change", GIT_AUTHOR_EMAIL="123+test@users.noreply.github.com",
+                    GIT_COMMITTER_EMAIL="noreply@github.com")
+        self.run_command("./check", "files")
+        self.git("push", "-q", str(self.remote), "main")
+
+    def reject_file(self, name, text, reason="unapproved file"):
+        (self.repo / name).write_text(text)
+        self.run_command("./check", "files", reject=f"{name}: {reason}")
+        self.commit("Change")
+        self.refused(f"{name}: {reason}")
+
+    def test_saved_page(self):
+        self.reject_file("page.html", "<!doctype html><title>Example</title>")
+
+    def test_large_script(self):
+        self.reject_file("script.js", "let x = 1;\n" * 10000)
+
+    def test_large_listed_file(self):
+        self.reject_file("README.md", "word " * 10000, "expected a small text file")
+
+    def test_page_in_a_listed_file(self):
+        self.reject_file("README.md", "<title>Example</title>", "expected plain text or Markdown")
+
+    def test_rule(self):
+        self.reject_file("python/rule.json", '{"pattern":"sample"}')
+
+    def test_unlisted_case(self):
+        self.reject_file("cases/new.json", "{}")
+
+    def test_address(self):
+        self.reject_file("README.md", "https://" + "outside" + ".invalid/example",
+                         "unapproved web address")
+
+    def test_bare_domain(self):
+        self.reject_file("README.md", "See outside" + ".invalid", "unapproved domain")
+
+    def test_country_domain(self):
+        for domain in ("outside" + ".rs", "outside" + ".md", "outside" + ".py"):
+            (self.repo / "README.md").write_text("See " + domain)
+            self.run_command("./check", "files", reject="README.md: unapproved domain")
+
+    def test_address_in_a_check(self):
+        text = (self.repo / "test-check").read_text()
+        address = "https://" + "outside" + ".invalid"
+        for line in (f"# {address}", f'x = "{address}"', f'x = f"{address}"', f'x = t"{address}"'):
+            (self.repo / "test-check").write_text(f"{text}\n{line}\n")
+            self.run_command("./check", "files", reject="test-check: unapproved web address")
+
+    def test_address_in_go(self):
+        name = "cases/stand-in/main.go"
+        text = (self.repo / name).read_text()
+        address = "https://" + "outside" + ".invalid"
+        for line in (f"// {address}", f"/* a\n{address} */", f'var x = "\\"{address}"', f"var x = `{address}`",
+                     f"var x = '\"' // {address}"):
+            (self.repo / name).write_text(f"{text}\n{line}\n")
+            self.run_command("./check", "files", reject=f"{name}: unapproved web address")
+        (self.repo / name).write_text(f'{text}\nvar x = "outside' + '.invalid"\n')
+        self.run_command("./check", "files", reject=f"{name}: unapproved domain")
+
+    def test_address_on_the_go_front_page(self):
+        name = "go/README.md"
+        text = (self.repo / name).read_text()
+        address = "outside" + ".invalid"
+        for changed in (f"{text}\nSee {address}\n", text.replace("www.example.com", address, 1),
+                        text.replace("203.0.113.7", "198.51" + ".100.1")):
+            (self.repo / name).write_text(changed)
+            self.run_command("./check", "files", reject=f"{name}: unapproved")
+
+    def test_address_in_rust(self):
+        name = "rust/src/lib.rs"
+        text = (self.repo / name).read_text()
+        address = "https://" + "outside" + ".invalid"
+        for line in (f"// {address}", f"/* a\n{address} */", f'const X: &str = "\\"{address}";',
+                     f'const X: &str = "a\n{address}";', f'const X: &str = r#"" {address}"#;',
+                     f"const X: char = '\"'; // {address}", f"fn x<'a>(y: &'a str) {{}} // {address}"):
+            (self.repo / name).write_text(f"{text}\n{line}\n")
+            self.run_command("./check", "files", reject=f"{name}: unapproved web address")
+
+    def test_address_in_the_example_on_a_front_page(self):
+        name = "rust/README.md"
+        text = (self.repo / name).read_text()
+        for old, new in (("```rust,no_run\n", '```rust,no_run\nconst X: &str = "outside' + '.invalid";\n'),
+                         ("## Get a payload", "See outside" + ".invalid")):
+            (self.repo / name).write_text(text.replace(old, new))
+            self.run_command("./check", "files", reject=f"{name}: unapproved domain")
+
+    def test_line_cargo_does_not_write(self):
+        name = "rust/Cargo.lock"
+        text = (self.repo / name).read_text()
+        for line in ("# A note", 'source = "registry+https://' + "outside" + '.invalid/index"'):
+            (self.repo / name).write_text(f"{text}{line}\n")
+            self.run_command("./check", "files", reject=f"{name}: a line Cargo does not write")
+
+    def test_address_in_python(self):
+        address = "https://" + "outside" + ".invalid"
+        for name in ("python/src/tamagoapi/_tamago.py", "examples/python/payload.py"):
+            text = (self.repo / name).read_text()
+            for line in (f"# {address}", f'x = "{address}"', f'x = f"{address}"'):
+                (self.repo / name).write_text(f"{text}\n{line}\n")
+                self.run_command("./check", "files", reject=f"{name}: unapproved web address")
+            (self.repo / name).write_text(f'{text}\nx = "outside' + '.invalid"\n')
+            self.run_command("./check", "files", reject=f"{name}: unapproved domain")
+            (self.repo / name).write_text(text)
+
+    def test_address_on_pythons_front_page(self):
+        name = "python/README.md"
+        text = (self.repo / name).read_text()
+        domain = "outside" + ".invalid"
+        for more in (f"See {domain}", f'```python\nx = "{domain}"\n```', f"```python\n# {domain}\n```",
+                     f"```sh\nls\n```\nSee {domain}", f"```sh\n{domain}\n```",
+                     f"```python\nx = 1\n``` \nSee {domain}\n```python\nx = 1\n```"):
+            (self.repo / name).write_text(f"{text}\n{more}\n")
+            self.run_command("./check", "files", reject=f"{name}: unapproved domain")
+
+    def test_address_in_a_case(self):
+        name = "cases/sensor/usage.json"
+        text = (self.repo / name).read_text()
+        for address in ("outside" + ".invalid", "198.51" + ".100.1"):
+            (self.repo / name).write_text(text.replace("203.0.113.7", address))
+            self.run_command("./check", "files", reject=f"{name}: unapproved domain")
+
+    def test_address_in_typescript(self):
+        address = "https://" + "outside" + ".invalid"
+        for name in ("typescript/src/index.ts", "examples/typescript/payload.mts"):
+            text = (self.repo / name).read_text()
+            for line in (f"// {address}", f"/* a\n{address} */", f'const x = "\\"{address}";', f"const x = '{address}';",
+                         f"const x = `{address}`;", f'const x = `${{f("{address}")}}`;'):
+                (self.repo / name).write_text(f"{text}\n{line}\n")
+                self.run_command("./check", "files", reject=f"{name}: unapproved web address")
+            (self.repo / name).write_text(text)
+
+    def test_address_on_the_typescript_page(self):
+        name = "typescript/README.md"
+        text = (self.repo / name).read_text()
+        address = "https://" + "outside" + ".invalid"
+        for more in (address, f'```ts\nconst x = "{address}";\n```'):
+            (self.repo / name).write_text(f"{text}\n{more}\n")
+            self.run_command("./check", "files", reject=f"{name}: unapproved web address")
+
+    def test_package_from_elsewhere(self):
+        name = "typescript/package-lock.json"
+        text = (self.repo / name).read_text()
+        (self.repo / name).write_text(text.replace("registry.npmjs.org", "outside" + ".invalid", 1))
+        self.run_command("./check", "files", reject=f"{name}: unapproved web address")
+
+    def refused_skill(self, page, old, new, reason):
+        path = self.repo / "caller-skill/tamago-caller" / page
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new, 1))
+        self.run_command("./check", "skill", reject=reason)
+        path.write_text(text)
+
+    def test_caller_skill(self):
+        self.run_command("./check", "skill")
+
+    def test_failure_that_differs_in_the_caller_skill(self):
+        for old, new in (("| `busy` | 503 |", "| `busy` | 500 |"), ("| `not_found` |", "| `no_such_address` |"),
+                         ("| `busy` | 503 |", "| busy | 503 |"),
+                         ("| `not_found` | 404 |", "| `busy` | 503 |  |  |\n| `not_found` | 404 |")):
+            self.refused_skill("SKILL.md", old, new, "Failures: differs from the shared cases")
+
+    def test_field_that_differs_in_the_caller_skill(self):
+        first, answer = "POST /v1/sensor, first request of a visit", "POST /v1/sensor, answer"
+        for page, title, old, new in (
+                ("sensor.md", first, "| `ip` |", "| `ip_address` |"),
+                ("sensor.md", answer, "| `context` | The visit", "| `visit_context` | The visit"),
+                ("sensor.md", answer, "| `payload` |", "| `payload` | |\n| `made_up` |"),
+                ("SKILL.md", "POST /v1/preload, answer", "| `ready` |", "| ready |"),
+                ("SKILL.md", "GET /v1/usage, answer", "### `GET /v1/usage`", "### `GET /v1/used`"),
+                ("reese84.md", "POST /v1/reese84, request", "| `script_url` |", "| `script_address` |"),
+                ("reese84.md", "POST /v1/reese84, answer", "| `script_hash` | Only", "| `context` | Only"),
+                ("reese84.md", "POST /v1/reese84, answer", "### `POST /v1/reese84`, answer", "### `POST /v1/reese84`, reply"),
+                ("utmvc.md", "POST /v1/utmvc, request", "| `script` |", "| `script_hash` |"),
+                ("utmvc.md", "POST /v1/utmvc, request", "| `session_ids` |", "| `page_url` | |\n| `session_ids` |"),
+                ("utmvc.md", "POST /v1/utmvc, answer", "| `payload` |", "| `cookie` |")):
+            self.refused_skill(page, old, new, f"{page}: {title}: differs from the shared cases")
+
+    def test_shared_case_that_changes_under_the_caller_skill(self):
+        for name, old, new, place in (
+                ("reese84/failures", '"code": "page_not_profiled"', '"code": "page_not_recorded"', "SKILL.md: Failures"),
+                ("utmvc/failures", '"code": "script_not_handled"', '"code": "script_not_read"', "SKILL.md: Failures"),
+                ("reese84/known-script-hash", '"script_hash":', '"script_sum":', "reese84.md: POST /v1/reese84, request"),
+                ("utmvc/payload", '"session_ids":', '"sessions":', "utmvc.md: POST /v1/utmvc, request")):
+            path = self.repo / "cases" / (name + ".json")
+            text = path.read_text()
+            self.assertIn(old, text)
+            path.write_text(text.replace(old, new))
+            self.run_command("./check", "skill", reject=f"{place}: differs from the shared cases")
+            path.write_text(text)
+
+    def test_word_the_shared_cases_do_not_hold(self):
+        for page, old, new in (("when-a-caller-fails.md", "`send_the_whole_script`", "`send_whole_script`"),
+                               ("reese84.md", "**`page_not_profiled`:**", "**`page_not_recorded`:**"),
+                               ("utmvc.md", "**`script_not_handled`:**", "**`script_not_read`:**")):
+            self.refused_skill(page, old, new, f"{new.strip('*`:')} is in no shared case")
+
+    def test_worked_example_that_differs(self):
+        name = "sensor.md"
+        self.refused_skill(name, '"missing_id": -21', '"missing_id": -1', "the example differs")
+        self.refused_skill(name, "### `cookie_contains`", "### The last kind", "one part for each kind of rule")
+        self.refused_skill(name, "`page_inputs` is `12", "`page_inputs` is `13", "the worked example differs")
+        self.refused_skill(name, "gives `233`", "gives `234`", "the worked example differs")
+        self.refused_skill(name, 'id="b" name="c"', 'id="c" name="b"', "the worked example differs")
+        self.refused_skill("reese84.md", '"src_length": 16', '"src_length": 17', "the example differs")
+        self.refused_skill("reese84.md", "one?made=www", "one?made=up&made=www", "the worked example differs")
+        self.refused_skill("reese84.md", "renewed after 60", "renewed after 50", "the worked example differs")
+        self.refused_skill("utmvc.md", '"at_least": 2', '"at_least": 1', "the example differs")
+        self.refused_skill("utmvc.md", '["made-up-session-b"', '["made-up-session-a"', "the worked example differs")
+        self.refused_skill("page-parsing-rules.md", "### `script_src`", "### `no_sign`", "one part for each kind of rule")
+        for name in ("sensor.md", "reese84.md", "utmvc.md"):
+            self.refused_skill(name, "Chrome/155", "Chrome/154", "does not name the user agent")
+
+    def test_package_in_the_caller_skill(self):
+        for new in ("tamagoapi", "tamago-sdk"):
+            self.refused_skill("SKILL.md", "## Steps", f"Use {new}\n\n## Steps", "names a package")
+        for new in ("pip install made-up", "npm i made-up", "cargo add made-up", "gem install made-up"):
+            self.refused_skill("SKILL.md", "## Steps", f"{new}\n\n## Steps", "holds an install command")
+
+    def test_form_of_the_caller_skill(self):
+        for old, new in (("name: tamago-caller", "name: caller"), ("description: ", "about: "),
+                         ("description: ", "description: " + "a" * 1024)):
+            self.refused_skill("SKILL.md", old, new, "expected a name")
+        self.refused_skill("SKILL.md", "](page-parsing-rules.md)", "](NAMES.md)", "links to NAMES.md")
+
+    def test_unknown_word(self):
+        self.run_command("./check", "case", reject="Use ./check")
+
+    def test_filled_placeholder(self):
+        self.reject_file("cases/.gitkeep", "<title>Example</title>")
+
+    def test_binary_file(self):
+        self.reject_file("README.md", "a\0b", "expected a small text file")
+
+    def test_symbolic_link(self):
+        (self.repo / "README.md").unlink()
+        (self.repo / "README.md").symlink_to("LICENSE")
+        self.commit("Change")
+        self.refused("README.md: expected an ordinary file")
+
+    def test_address_that_starts_like_githubs(self):
+        self.commit("Change", GIT_AUTHOR_EMAIL="x@users.noreply.github.com" + ".outside" + ".invalid")
+        self.refused("unapproved author address")
+
+    def test_replaced_commit(self):
+        self.commit("Change", GIT_AUTHOR_EMAIL="other@example.com")
+        good = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD^", "-m", "Change")
+        self.git("replace", "HEAD", good)
+        self.refused("unapproved author address")
+
+    def refused_files(self, name, text, reason):
+        (self.repo / name).write_text(text)
+        self.run_command("./check", "files", reject=reason)
+
+    def test_version_without_its_line_in_the_list_of_changes(self):
+        reason = "CHANGELOG.md: expected its first line to say what 7.8.9 changes"
+        self.refused_files("VERSION", "7.8.9\n", reason)
+        for lines in ("- 7.8.8: Another.\n- 7.8.9: This one.\n", "- 7.8.9:\n", "7.8.9: This one.\n"):
+            self.refused_files("CHANGELOG.md", lines, reason)
+        (self.repo / "CHANGELOG.md").write_text("- 7.8.9: This one.\n- 7.8.8: Another.\n")
+        self.run_command("./check", "files")
+        self.refused_files("VERSION", "0.0.0\n", "CHANGELOG.md: expected its first line")
+        for text in ("7.8\n", "7.8.9", "07.8.9\n", "7.8.9 rc\n"):
+            self.refused_files("VERSION", text, "VERSION: expected one line with three numbers")
+
+    def test_workflow_that_may_do_more(self):
+        checks, publishes = ".github/workflows/check.yml", ".github/workflows/publish.yml"
+        for name, old, new, reason in (
+            (checks, "contents: read", "contents: write", "expected it to run for a pull request and only read"),
+            (checks, "on: pull_request", "on: pull_request_target", "expected it to run for a pull request"),
+            (checks, "    runs-on:", "    permissions: write-all\n    runs-on:", "only the job that publishes"),
+            (publishes, "  push:\n", "  pull_request:\n  push:\n", "expected it to run after a merge"),
+            (publishes, "  build:\n", "  build:\n    permissions:\n      id-token: write\n", "only the job that publishes"),
+            (publishes, "\n  publish:\n", "\n  publish:\n    needs: build\n  other:\n", "only the job that publishes"),
+            (publishes, "github" + ".token", "secrets" + ".TOKEN", "unapproved domain"),
+            (publishes, "$BEFORE", "$SECRETS secrets", "no publishing secret is stored"),
+        ):
+            text = (self.repo / name).read_text()
+            self.assertIn(old, text)
+            self.refused_files(name, text.replace(old, new, 1), f"{name}: {reason}")
+            (self.repo / name).write_text(text)
+
+    def test_annotated_tag(self):
+        self.git("tag", "-a", "v1.0.0", "-m", "First")
+        self.git("push", "-q", str(self.remote), "v1.0.0", reject="Only branches and lightweight tags")
+        self.git("tag", "v1.0.1")
+        self.git("push", "-q", str(self.remote), "v1.0.1")
+
+    def test_shallow_clone(self):
+        self.commit("Change")
+        self.git("push", "-q", str(self.remote), "main")
+        shallow = self.repo.parent / "shallow"
+        self.git("clone", "-q", "--depth", "1", "-b", "main", "file://" + str(self.remote), str(shallow))
+        self.repo = shallow
+        self.run_command("./check", "files", reject="Fetch the full history")
+
+    def test_file_removed_on_a_merged_branch(self):
+        self.git("switch", "-q", "-c", "topic")
+        page = self.repo / "page.html"
+        page.write_text("<title>Example</title>")
+        self.commit("Add a file")
+        page.unlink()
+        self.commit("Remove it")
+        self.git("switch", "-q", "main")
+        merge = self.git("commit-tree", "HEAD^{tree}", "-p", "main", "-p", "topic", "-m", "Merge")
+        self.git("update-ref", "HEAD", merge)
+        self.refused("page.html: unapproved file")
+
+    def test_domain_in_a_message(self):
+        self.commit("Try outside" + ".invalid")
+        self.refused("unapproved domain")
+
+    def test_ordinary_message(self):
+        self.commit("Move Cargo.lock, go.mod and README.md to v1.2.0, e.g. for the examples")
+        self.run_command("./check", "files")
+        self.git("push", "-q", str(self.remote), "main")
+
+    def test_example(self):
+        (self.repo / "README.md").write_text("See https://example.com/path or https://tamagoapi.com.")
+        self.commit("Document an example")
+        self.run_command("./check", "files")
+        self.git("push", "-q", str(self.remote), "main")
+
+    def test_other_branch_with_a_removed_file(self):
+        self.git("switch", "-c", "topic")
+        page = self.repo / "page.html"
+        page.write_text("<title>Example</title>")
+        self.commit("Add a file")
+        page.unlink()
+        self.commit("Remove it")
+        self.run_command("./check", "files", reject="page.html: unapproved file")
+        self.git("switch", "main")
+        self.run_command("./check", "files")
+        self.git("push", "-q", str(self.remote), "topic",
+                 reject="page.html: unapproved file")
+        self.assertEqual(self.git("ls-remote", str(self.remote), "topic"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

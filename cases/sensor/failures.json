@@ -1,0 +1,302 @@
+{
+  "shows": "Each other failure is handed on under its own kind and never tried again.",
+  "caller": [
+    {
+      "calls": "sensor",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "abck": "made-up-abck-1",
+        "bm_sz": "made-up-bm-sz",
+        "ip": "203.0.113.7",
+        "script_url": "https://www.example.com/made-up/script.js",
+        "page_inputs": "11,-17,18,20,97,197,24;",
+        "page_inputs_later": "11,-17,18,20,97,197,24;",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "failure": "api_key_refused",
+        "status": 401,
+        "message": "API key refused."
+      }
+    },
+    {
+      "calls": "sensor",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "abck": "made-up-abck-1",
+        "bm_sz": "made-up-bm-sz",
+        "script_url": "https://www.example.com/made-up/script.js",
+        "page_inputs": "11,-17,18,20,97,197,24;",
+        "page_inputs_later": "11,-17,18,20,97,197,24;",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "failure": "bad_request",
+        "status": 400,
+        "message": "`ip` must be an IPv4 or IPv6 address."
+      }
+    },
+    {
+      "calls": "sensor",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "abck": "made-up-abck-1",
+        "bm_sz": "made-up-bm-sz",
+        "ip": "203.0.113.7",
+        "script_url": "https://www.example.com/made-up/script.js",
+        "page_inputs": "11,-17,18,20,97,197,24;",
+        "page_inputs_later": "11,-17,18,20,97,197,24;",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "failure": "site_not_on_allow_list",
+        "status": 403,
+        "message": "Site not on the allow list."
+      }
+    },
+    {
+      "calls": "sensor",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "abck": "made-up-abck-1",
+        "bm_sz": "made-up-bm-sz",
+        "ip": "203.0.113.7",
+        "script_url": "https://www.example.com/made-up/script.js",
+        "page_inputs": "11,-17,18,20,97,197,24;",
+        "page_inputs_later": "11,-17,18,20,97,197,24;",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "failure": "out_of_requests",
+        "status": 402,
+        "message": "Out of requests."
+      }
+    },
+    {
+      "calls": "preload",
+      "with": {
+        "protection": "sensor",
+        "page_url": "https://www.example.com/",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "failure": "script_not_handled",
+        "status": 422,
+        "message": "Script not handled."
+      }
+    },
+    {
+      "calls": "sensor",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "abck": "made-up-abck-1",
+        "bm_sz": "made-up-bm-sz",
+        "ip": "203.0.113.7",
+        "script_url": "https://www.example.com/made-up/script.js",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "failure": "page_not_profiled",
+        "status": 422,
+        "message": "Page not profiled."
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "api_key_refused",
+      "answer": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "api_key_refused",
+            "message": "API key refused."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "bad_request",
+      "answer": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "bad_request",
+            "message": "`ip` must be an IPv4 or IPv6 address."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "site_not_on_allow_list",
+      "answer": {
+        "status": 403,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "site_not_on_allow_list",
+            "message": "Site not on the allow list."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "out_of_requests",
+      "answer": {
+        "status": 402,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "out_of_requests",
+            "message": "Out of requests."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/preload",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "protection": "sensor",
+          "page_url": "https://www.example.com/",
+          "script": "var madeUpSensorScript = 1;"
+        }
+      },
+      "answers_with": "script_not_handled",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "script_not_handled",
+            "message": "Script not handled."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "page_not_profiled",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "page_not_profiled",
+            "message": "Page not profiled."
+          }
+        }
+      }
+    }
+  ]
+}

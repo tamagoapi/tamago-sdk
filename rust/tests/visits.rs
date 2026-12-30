@@ -1,0 +1,426 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Bytes, Incoming};
+use hyper::service::service_fn;
+use hyper::{Request, Response};
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::server::conn::auto;
+use serde_json::{Value, json};
+use tamagoapi::{Failure, Settings, Step, Tamago, Visit, VisitRequest};
+use tokio::net::TcpListener;
+use tokio::time::{sleep, timeout};
+
+const RULES: &str = include_str!("../../cases/sensor/rules/made-up.json");
+const FIVE_MINUTES: Duration = Duration::from_secs(300);
+const TIME_LIMIT: Duration = Duration::from_secs(5);
+const SOON: Duration = Duration::from_millis(100);
+const LONG_ENOUGH: Duration = Duration::from_secs(10);
+const COOKIES: [(&str, &str); 2] = [
+    ("made_up_abck", "secret-abck"),
+    ("made_up_bm_sz", "secret-bm-sz"),
+];
+const VISIT: VisitRequest<'static> = VisitRequest {
+    protection: "sensor",
+    page_url: "https://www.example.com/",
+    page: "<script type=\"application/made-up\" src=\"/made-up/secret.js\"></script>",
+    user_agent: "made-up user agent",
+    ip: None,
+};
+
+#[derive(Clone)]
+enum Rules {
+    Served(Value),
+    Refused,
+    NeverAnswered,
+}
+
+#[derive(Clone)]
+struct ScriptedTamago {
+    address: String,
+    asked: Arc<Mutex<Asked>>,
+}
+
+struct Asked {
+    rules: VecDeque<Rules>,
+    for_the_rules: usize,
+    with_page_inputs: Option<Value>,
+}
+
+impl ScriptedTamago {
+    async fn with_rules(rules: impl IntoIterator<Item = Rules>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tamago = Self {
+            address: "http://".to_owned() + &listener.local_addr().unwrap().to_string(),
+            asked: Arc::new(Mutex::new(Asked {
+                rules: rules.into_iter().collect(),
+                for_the_rules: 0,
+                with_page_inputs: None,
+            })),
+        };
+        let answering = tamago.clone();
+        tokio::spawn(async move {
+            loop {
+                let (caller, _) = listener.accept().await.unwrap();
+                let tamago = answering.clone();
+                tokio::spawn(async move {
+                    let answers = service_fn(move |request| tamago.clone().answer(request));
+                    let _ = auto::Builder::new(TokioExecutor::new())
+                        .serve_connection(TokioIo::new(caller), answers)
+                        .await;
+                });
+            }
+        });
+        tamago
+    }
+
+    async fn answer(self, request: Request<Incoming>) -> hyper::Result<Response<Full<Bytes>>> {
+        let (status, answer) = match request.uri().path() {
+            "/v1/page-parsing-rules" => match self.next_rules() {
+                Rules::Served(rules) => (200, rules),
+                Rules::Refused => (
+                    401,
+                    json!({"error": {"code": "api_key_refused", "message": "Made-up."}}),
+                ),
+                Rules::NeverAnswered => std::future::pending().await,
+            },
+            "/v1/usage" => (200, json!({"remaining": 1, "used": {}})),
+            _ => {
+                let asked = request.into_body().collect().await?.to_bytes();
+                let asked: Value =
+                    serde_json::from_slice(&zstd::decode_all(&asked[..]).unwrap()).unwrap();
+                self.asked.lock().unwrap().with_page_inputs = asked.get("page_inputs").cloned();
+                (
+                    200,
+                    json!({"payload": "secret-payload", "context": "secret-context"}),
+                )
+            }
+        };
+        let answer = Response::builder()
+            .status(status)
+            .body(Full::from(answer.to_string()));
+        Ok(answer.unwrap())
+    }
+
+    fn next_rules(&self) -> Rules {
+        let mut asked = self.asked.lock().unwrap();
+        asked.for_the_rules += 1;
+        if asked.rules.len() > 1 {
+            asked.rules.pop_front().unwrap()
+        } else {
+            asked.rules[0].clone()
+        }
+    }
+
+    fn asked_for_the_rules(&self) -> usize {
+        self.asked.lock().unwrap().for_the_rules
+    }
+
+    async fn is_asked_for_the_rules(&self, times: usize) {
+        let asked = async {
+            while self.asked_for_the_rules() < times {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(LONG_ENOUGH, asked).await.unwrap();
+    }
+
+    fn called_every(&self, every: Duration) -> Tamago {
+        let settings = Settings {
+            address: self.address.clone(),
+            time_limit: TIME_LIMIT,
+        };
+        Tamago::asking_for_the_rules_every(every, "made-up API key", settings)
+    }
+}
+
+fn made_up_rules() -> Value {
+    serde_json::from_str(RULES).unwrap()
+}
+
+fn rules_with(place: &str, value: Value) -> Value {
+    let mut rules = made_up_rules();
+    *rules.pointer_mut(place).unwrap() = value;
+    rules
+}
+
+async fn first_payload(visit: &mut Visit) -> String {
+    match visit.script_fetched("secret-script", COOKIES).await {
+        Ok(Step::SendPayload { body, .. }) => body,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_visit_keeps_the_rules_it_started_with() {
+    let changed = rules_with(
+        "/protections/sensor/payload_post/body/json_member",
+        json!("changed_member"),
+    );
+    let tamago =
+        ScriptedTamago::with_rules([Rules::Served(made_up_rules()), Rules::Served(changed)]).await;
+    let caller = tamago.called_every(SOON);
+    let (mut before, _) = caller.start_visit(VISIT).await.unwrap();
+    tamago.is_asked_for_the_rules(3).await;
+    let (mut after, _) = caller.start_visit(VISIT).await.unwrap();
+
+    assert_eq!(
+        first_payload(&mut before).await,
+        r#"{"made_up_member":"secret-payload"}"#
+    );
+    assert_eq!(
+        first_payload(&mut after).await,
+        r#"{"changed_member":"secret-payload"}"#
+    );
+}
+
+#[tokio::test]
+async fn a_visit_can_be_walked_in_a_task_of_its_own() {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let walked = tokio::spawn(async move {
+        let cookies: HashMap<String, String> = COOKIES
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into();
+        let (mut visit, _) = caller.start_visit(VISIT).await?;
+        visit.script_fetched("made-up script", &cookies).await?;
+        visit.payload_sent(&cookies).await
+    });
+    let step = walked.await.unwrap().unwrap();
+    assert!(matches!(step, Step::SendPayload { .. }), "{step:?}");
+}
+
+#[tokio::test]
+async fn asking_stops_when_the_last_tamago_is_dropped_and_the_visit_goes_on() {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(SOON);
+    let (mut visit, _) = caller.start_visit(VISIT).await.unwrap();
+    let last = caller.clone();
+    drop(caller);
+    let asked = tamago.asked_for_the_rules();
+    tamago.is_asked_for_the_rules(asked + 2).await;
+
+    drop(last);
+    sleep(SOON).await;
+    let asked = tamago.asked_for_the_rules();
+    sleep(SOON * 5).await;
+    first_payload(&mut visit).await;
+    sleep(SOON * 5).await;
+    assert_eq!(tamago.asked_for_the_rules(), asked);
+}
+
+#[tokio::test]
+async fn start_visit_asks_when_there_are_no_rules_yet_and_hands_that_failure_on() {
+    let tamago = ScriptedTamago::with_rules([
+        Rules::Refused,
+        Rules::Refused,
+        Rules::Served(made_up_rules()),
+    ])
+    .await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let failure = caller.start_visit(VISIT).await.unwrap_err();
+    assert!(
+        matches!(failure, Failure::ApiKeyRefused { .. }),
+        "{failure:?}"
+    );
+    caller.start_visit(VISIT).await.unwrap();
+    caller.start_visit(VISIT).await.unwrap();
+    assert_eq!(tamago.asked_for_the_rules(), 3);
+}
+
+#[tokio::test]
+async fn no_call_waits_for_newer_rules() {
+    let tamago =
+        ScriptedTamago::with_rules([Rules::Served(made_up_rules()), Rules::NeverAnswered]).await;
+    let caller = tamago.called_every(Duration::from_secs(1));
+    caller.usage().await.unwrap();
+    tamago.is_asked_for_the_rules(2).await;
+    let calls = async {
+        caller.usage().await.unwrap();
+        let (mut visit, _) = caller.start_visit(VISIT).await.unwrap();
+        first_payload(&mut visit).await;
+    };
+    timeout(Duration::from_millis(900), calls).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_that_holds_no_rules_does_not_replace_them() {
+    let tamago = ScriptedTamago::with_rules([
+        Rules::Served(made_up_rules()),
+        Rules::Served(json!({"status": "ok"})),
+    ])
+    .await;
+    let caller = tamago.called_every(SOON);
+    tamago.is_asked_for_the_rules(3).await;
+    assert_eq!(caller.page_parsing_rules().await.unwrap(), made_up_rules());
+}
+
+#[test]
+fn a_tamago_made_before_tokio_runs_follows_changed_rules_across_runtimes() {
+    let serving = tokio::runtime::Runtime::new().unwrap();
+    let changed = rules_with("/protections/sensor", json!({"made_up": "rule"}));
+    let tamago = serving.block_on(ScriptedTamago::with_rules([
+        Rules::Served(made_up_rules()),
+        Rules::Served(changed.clone()),
+    ]));
+    let caller = tamago.called_every(SOON);
+    let first = tokio::runtime::Runtime::new().unwrap();
+    let served = first.block_on(caller.page_parsing_rules()).unwrap();
+    assert_eq!(served, made_up_rules());
+    drop(first);
+
+    let second = tokio::runtime::Runtime::new().unwrap();
+    second.block_on(async {
+        let follows = async {
+            while caller.page_parsing_rules().await.unwrap() != changed {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(LONG_ENOUGH, follows).await.unwrap();
+    });
+}
+
+#[tokio::test]
+async fn rules_this_version_cannot_read_say_to_update_it() {
+    for (place, value) in [
+        ("/form", json!(2)),
+        ("/protections", json!({})),
+        ("/protections/sensor/script_url/take", json!("first")),
+        ("/protections/sensor/script_url/src_matches", json!("(")),
+        (
+            "/protections/sensor/abck",
+            json!({"find": "cookie_contains", "name": "a", "text": "b"}),
+        ),
+        (
+            "/protections/sensor/page_inputs/character_code_units",
+            json!("utf-8"),
+        ),
+        (
+            "/protections/sensor/payload_post/url/rule",
+            json!("another_rule"),
+        ),
+    ] {
+        let rules = rules_with(place, value);
+        let tamago = ScriptedTamago::with_rules([Rules::Served(rules)]).await;
+        let caller = tamago.called_every(FIVE_MINUTES);
+        let failure = caller.start_visit(VISIT).await.unwrap_err();
+        assert!(
+            matches!(failure, Failure::UpdateTheSdk { .. }),
+            "{place}: {failure:?}"
+        );
+        assert!(failure.to_string().ends_with("Update the SDK."));
+        assert_eq!(failure.code(), None);
+    }
+}
+
+#[tokio::test]
+async fn the_last_script_that_fits_the_rule_counts() {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let page = "<script type=\"application/made-up\" src=\"/made-up/first.js\"></script>\
+        <script type=\"application/made-up\" src=\"/made-up/last.js\"></script>\
+        <script type=\"application/other\" src=\"/made-up/other.js\"></script>";
+    let request = VisitRequest { page, ..VISIT };
+    match caller.start_visit(request).await.unwrap() {
+        (_, Step::FetchScript { url, .. }) => {
+            assert_eq!(url, "https://www.example.com/made-up/last.js");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_failure_of_a_rule_names_it() {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let failure = caller
+        .start_visit(VisitRequest { page: "", ..VISIT })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failure.to_string(),
+        "The page-parsing rule script_url finds nothing on the page or in the cookies."
+    );
+}
+
+#[tokio::test]
+async fn printing_a_visit_shows_no_page_cookie_script_or_payload() {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let (mut visit, fetch) = caller.start_visit(VISIT).await.unwrap();
+    let send = visit.script_fetched("secret-script", COOKIES).await;
+    let missing = visit.payload_sent([COOKIES[1]]).await;
+    let prints = format!(
+        "{VISIT:?} {VISIT:#?} {visit:?} {visit:#?} {fetch:?} {fetch:#?} {send:?} {send:#?} {missing:?}"
+    );
+    assert!(prints.contains("SendPayload"), "{prints}");
+    assert!(!prints.contains("secret"), "{prints}");
+}
+
+const SCRIPT_AND_INPUTS: &str = "<script type=\"application/made-up\" src=\"/made-up/secret.js\"></script>\
+    <input type=\"color\"><input type=\"date\">";
+
+async fn page_inputs_read_from(page: &str) -> Value {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let request = VisitRequest { page, ..VISIT };
+    let (mut visit, step) = caller.start_visit(request).await.unwrap();
+    match step {
+        Step::FetchScript { url, .. } => {
+            assert_eq!(url, "https://www.example.com/made-up/secret.js");
+        }
+        other => panic!("{other:?}"),
+    }
+    first_payload(&mut visit).await;
+    let asked = tamago.asked.lock().unwrap();
+    asked.with_page_inputs.clone().unwrap()
+}
+
+async fn start_visit_does_not_hold_the_caller(page: &str) {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let request = VisitRequest { page, ..VISIT };
+    let started = Instant::now();
+    caller.start_visit(request).await.unwrap();
+    let held = started.elapsed();
+    assert!(held < TIME_LIMIT, "{held:?}");
+}
+
+#[tokio::test]
+async fn a_deeply_nested_page_does_not_hold_start_visit() {
+    let nested = "<div>".repeat(64_000) + &"</div>".repeat(64_000);
+    start_visit_does_not_hold_the_caller(&(nested + SCRIPT_AND_INPUTS)).await;
+}
+
+#[tokio::test]
+async fn a_nested_page_with_end_tags_that_close_nothing_does_not_hold_start_visit() {
+    let nested = "<div></x>".repeat(16_000);
+    start_visit_does_not_hold_the_caller(&(nested + SCRIPT_AND_INPUTS)).await;
+}
+
+#[tokio::test]
+async fn an_ordinary_large_page_does_not_hold_start_visit() {
+    let large = "<p>ordinary</p>".repeat(20_000);
+    start_visit_does_not_hold_the_caller(&(large + SCRIPT_AND_INPUTS)).await;
+}
+
+#[tokio::test]
+async fn the_script_and_the_inputs_are_found_after_many_elements() {
+    let expected = page_inputs_read_from(SCRIPT_AND_INPUTS).await;
+    for (before, repeated, after) in [
+        ("<svg>", "<path d=\"M0 0\"/>", "</svg>"),
+        ("<ul>", "<li>made-up", "</ul>"),
+        ("", "<p>made-up", ""),
+        ("<select>", "<option>made-up", "</select>"),
+        ("", "<div>", ""),
+        ("", "<div></x>", ""),
+        ("", "<b>", ""),
+        ("<svg>", "<g>", ""),
+        ("", "<div><title>made-up</title><style>made-up</style>", ""),
+    ] {
+        let page = [before, &repeated.repeat(2_000), after, SCRIPT_AND_INPUTS].concat();
+        assert_eq!(page_inputs_read_from(&page).await, expected, "{repeated}");
+    }
+}

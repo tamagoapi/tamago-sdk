@@ -1,0 +1,55 @@
+{
+  "form": 1,
+  "protections": {
+    "utmvc": {
+      "script_url": {
+        "find": "script_src",
+        "type": "application/made-up",
+        "src_matches": "^/made-up\\?made=[a-z]+$",
+        "take": "last",
+        "resolve_against": "page_url"
+      },
+      "session_ids": {
+        "find": "cookies_with_name_prefix",
+        "name_prefix": "made_up_session_",
+        "order": "cookie_jar",
+        "at_least": 2,
+        "at_most": 5
+      },
+      "payload_cookie": {
+        "find": "set_cookie",
+        "name": "made_up_payload",
+        "value": {
+          "from": "payload"
+        },
+        "host_of": "page_url",
+        "path": "/made-up",
+        "lifetime_seconds": 60
+      },
+      "payload_request": {
+        "find": "get",
+        "after": {
+          "rule": "payload_cookie"
+        },
+        "method": "GET",
+        "url": {
+          "resolve_against": "page_url",
+          "path": "/made-up/resource",
+          "query": [
+            {
+              "name": "made",
+              "value": "up"
+            },
+            {
+              "name": "chance",
+              "make": "javascript_math_random"
+            }
+          ]
+        }
+      },
+      "visit_done": {
+        "find": "no_sign"
+      }
+    }
+  }
+}

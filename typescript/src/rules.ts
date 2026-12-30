@@ -1,0 +1,160 @@
+import { type Connection, holdingTheProgramOpen, notTamagosOwn, TimeLeft } from "./connection.ts";
+import { UpdateTheSdk } from "./failures.ts";
+
+const ADDRESS = "/v1/page-parsing-rules?form=1";
+
+export const betweenTwoAsks = { seconds: 5 * 60 };
+
+export class HeldRules {
+  readonly #connection: Connection;
+  readonly #timer: NodeJS.Timeout;
+  readonly #timeLimit: number;
+  readonly #firstAsk: Promise<void>;
+  #held: object | undefined;
+
+  constructor(connection: Connection, timeLimit: number) {
+    this.#connection = connection;
+    this.#timeLimit = Math.min(timeLimit, betweenTwoAsks.seconds);
+    this.#timer = setInterval(() => this.#askInTheBackground(), betweenTwoAsks.seconds * 1000);
+    this.#timer.unref();
+    this.#firstAsk = this.#askInTheBackground();
+  }
+
+  async get(timeLeft: TimeLeft): Promise<object> {
+    this.#connection.failIfClosed();
+    if (!this.#held) await holdingTheProgramOpen(this.#firstAsk);
+    if (this.#held) return this.#held;
+    this.#timer.refresh();
+    return this.#keep(await this.#connection.askUntilNotBusy(ADDRESS, timeLeft));
+  }
+
+  close() {
+    clearInterval(this.#timer);
+  }
+
+  async #askInTheBackground(): Promise<void> {
+    try {
+      const timeLeft = new TimeLeft(this.#timeLimit);
+      this.#keep(await this.#connection.askInTheBackground(ADDRESS, timeLeft));
+    } catch {}
+  }
+
+  #keep(served: object): object {
+    if (typeof (served as { form?: unknown }).form !== "number") throw notTamagosOwn(200);
+    this.#held = served;
+    return served;
+  }
+}
+
+type Fits<T> = (rule: unknown) => rule is T;
+
+const text = (rule: unknown): rule is string => typeof rule === "string";
+
+const wholeNumber = (rule: unknown): rule is number => Number.isSafeInteger(rule);
+
+const only =
+  <T extends string | number>(value: T): Fits<T> =>
+  (rule): rule is T =>
+    rule === value;
+
+const listOf =
+  <T>(each: Fits<T>): Fits<T[]> =>
+  (rule): rule is T[] =>
+    Array.isArray(rule) && rule.every(each);
+
+const isObject = (rule: unknown): rule is Record<string, unknown> =>
+  typeof rule === "object" && rule !== null && !Array.isArray(rule);
+
+const byAnyName =
+  <T>(each: Fits<T>): Fits<Record<string, T>> =>
+  (rule): rule is Record<string, T> =>
+    isObject(rule) && Object.values(rule).every(each);
+
+const holding =
+  <T extends object>(members: { [Name in keyof T]: Fits<T[Name]> }): Fits<T> =>
+  (rule): rule is T =>
+    isObject(rule) &&
+    Object.entries<Fits<unknown>>(members).every(([name, fits]) => fits(rule[name]));
+
+const pattern = (rule: unknown): rule is string => {
+  try {
+    return text(rule) && patternIn(rule) instanceof RegExp;
+  } catch {
+    return false;
+  }
+};
+
+export const patternIn = (rule: string) => new RegExp(rule, "u");
+
+const cookie = holding({ find: only("cookie"), name: text });
+
+const scriptUrl = holding({
+  find: only("script_src"),
+  type: text,
+  src_matches: pattern,
+  take: only("last"),
+  resolve_against: only("page_url"),
+});
+
+const pageInputs = holding({
+  find: only("page_inputs"),
+  omit_types: listOf(text),
+  type_values: byAnyName(wholeNumber),
+  missing_type: wholeNumber,
+  other_types: only("omit"),
+  autocomplete_values: byAnyName(wholeNumber),
+  other_autocomplete: wholeNumber,
+  missing_autocomplete: wholeNumber,
+  typed: wholeNumber,
+  required_present: wholeNumber,
+  required_absent: wholeNumber,
+  character_code_units: only("utf-16"),
+  missing_id: wholeNumber,
+  missing_name: wholeNumber,
+  default_present: wholeNumber,
+  default_absent: wholeNumber,
+  number_separator: text,
+  entry_terminator: text,
+  later_additions: listOf(holding({ page_url: text, prepend: text })),
+});
+
+const sensor = holding({
+  script_url: scriptUrl,
+  abck: cookie,
+  bm_sz: cookie,
+  page_inputs: pageInputs,
+  payload_post: holding({
+    find: only("post"),
+    url: holding({ rule: only("script_url") }),
+    method: text,
+    content_type: text,
+    body: holding({ json_member: text }),
+  }),
+  visit_done: holding({ find: only("cookie_contains"), name: text, text }),
+});
+
+type Held<F> = F extends Fits<infer T> ? T : never;
+export type ScriptUrlRule = Held<typeof scriptUrl>;
+export type PageInputsRule = Held<typeof pageInputs>;
+export type SensorRules = Held<typeof sensor>;
+
+const KINDS = new Set(["script_src", "cookie", "cookie_contains", "page_inputs", "post"]);
+
+const knowsEveryKind = (rules: unknown): boolean => {
+  if (typeof rules !== "object" || rules === null) return true;
+  const { find } = rules as { find?: unknown };
+  return (
+    (typeof find !== "string" || KINDS.has(find)) && Object.values(rules).every(knowsEveryKind)
+  );
+};
+
+const servedFor = (protection: string) =>
+  holding({ form: only(1), protections: holding({ [protection]: sensor }) });
+
+export function sensorRules(served: object, protection: string): SensorRules {
+  if (servedFor(protection)(served)) {
+    const rules = served.protections[protection];
+    if (rules && knowsEveryKind(rules)) return rules;
+  }
+  throw new UpdateTheSdk();
+}

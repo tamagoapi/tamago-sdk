@@ -1,0 +1,41 @@
+{
+  "name": "tamagoapi",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Tamago SDK for JavaScript and TypeScript",
+  "license": "MIT",
+  "author": "Tamago <support@tamagoapi.com>",
+  "homepage": "https://tamagoapi.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tamagoapi/tamago-sdk.git",
+    "directory": "typescript"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "prepare": "tsc -p tsconfig.build.json",
+    "lint": "biome ci . ../examples/typescript && tsc",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "parse5": "^8.1.1",
+    "undici": "^8.14.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,311 @@
+{
+  "shows": "A visit from the page to the second payload, then done. Tamago does not know the script, so the SDK sends it whole. The second request carries the visit context, and no script.",
+  "caller": [
+    {
+      "calls": "start_visit",
+      "with": {
+        "protection": "sensor",
+        "page_url": "https://www.example.com/",
+        "page": "<form><input type=\"color\" id=\"a\" name=\"bc\"></form><script type=\"application/made-up\" src=\"/made-up/script.js\"></script>",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "ip": "203.0.113.7"
+      },
+      "gets": {
+        "step": "fetch_script",
+        "url": "https://www.example.com/made-up/script.js"
+      }
+    },
+    {
+      "calls": "script_fetched",
+      "with": {
+        "script": "var madeUpSensorScript = 1;",
+        "cookies": {
+          "made_up_abck": "made-up-abck-1",
+          "made_up_bm_sz": "made-up-bm-sz"
+        }
+      },
+      "gets": {
+        "step": "send_payload",
+        "url": "https://www.example.com/made-up/script.js",
+        "method": "POST",
+        "content_type": "text/made-up",
+        "body": "{\"made_up_member\":\"made-up payload 1\"}"
+      }
+    },
+    {
+      "calls": "payload_sent",
+      "with": {
+        "cookies": {
+          "made_up_abck": "made-up-abck-2",
+          "made_up_bm_sz": "made-up-bm-sz"
+        }
+      },
+      "gets": {
+        "step": "send_payload",
+        "url": "https://www.example.com/made-up/script.js",
+        "method": "POST",
+        "content_type": "text/made-up",
+        "body": "{\"made_up_member\":\"made-up payload 2\"}"
+      }
+    },
+    {
+      "calls": "payload_sent",
+      "with": {
+        "cookies": {
+          "made_up_abck": "made-up-done",
+          "made_up_bm_sz": "made-up-bm-sz"
+        }
+      },
+      "gets": {
+        "step": "done"
+      }
+    }
+  ],
+  "site": [
+    {
+      "is_asked": {
+        "method": "GET",
+        "url": "https://www.example.com/"
+      },
+      "answers": {
+        "status": 200,
+        "headers": {
+          "set-cookie": "made_up_bm_sz=made-up-bm-sz"
+        },
+        "body": "<form><input type=\"color\" id=\"a\" name=\"bc\"></form><script type=\"application/made-up\" src=\"/made-up/script.js\"></script>"
+      }
+    },
+    {
+      "is_asked": {
+        "method": "GET",
+        "url": "https://www.example.com/made-up/script.js"
+      },
+      "answers": {
+        "status": 200,
+        "headers": {
+          "set-cookie": "made_up_abck=made-up-abck-1"
+        },
+        "body": "var madeUpSensorScript = 1;"
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "url": "https://www.example.com/made-up/script.js",
+        "headers": {
+          "content-type": "text/made-up"
+        },
+        "body": "{\"made_up_member\":\"made-up payload 1\"}"
+      },
+      "answers": {
+        "status": 201,
+        "headers": {
+          "set-cookie": "made_up_abck=made-up-abck-2"
+        },
+        "body": ""
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "url": "https://www.example.com/made-up/script.js",
+        "headers": {
+          "content-type": "text/made-up"
+        },
+        "body": "{\"made_up_member\":\"made-up payload 2\"}"
+      },
+      "answers": {
+        "status": 201,
+        "headers": {
+          "set-cookie": "made_up_abck=made-up-done"
+        },
+        "body": ""
+      }
+    }
+  ],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "GET",
+        "path": "/v1/page-parsing-rules?form=1",
+        "headers": {
+          "x-api-key": "made-up API key"
+        }
+      },
+      "answers_with": "page_parsing_rules",
+      "made_up_rules": "made-up.json",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "form": 1,
+          "protections": {
+            "sensor": {
+              "script_url": {
+                "find": "script_src",
+                "type": "application/made-up",
+                "src_matches": "^/made-up/[a-z]+\\.js$",
+                "take": "last",
+                "resolve_against": "page_url"
+              },
+              "abck": {
+                "find": "cookie",
+                "name": "made_up_abck"
+              },
+              "bm_sz": {
+                "find": "cookie",
+                "name": "made_up_bm_sz"
+              },
+              "page_inputs": {
+                "find": "page_inputs",
+                "omit_types": [
+                  "reset",
+                  "image"
+                ],
+                "type_values": {
+                  "color": 11,
+                  "date": 12
+                },
+                "missing_type": -13,
+                "other_types": "omit",
+                "autocomplete_values": {
+                  "nickname": 14,
+                  "birthday": 15
+                },
+                "other_autocomplete": 16,
+                "missing_autocomplete": -17,
+                "typed": 18,
+                "required_present": 19,
+                "required_absent": 20,
+                "character_code_units": "utf-16",
+                "missing_id": -21,
+                "missing_name": -22,
+                "default_present": 23,
+                "default_absent": 24,
+                "number_separator": ",",
+                "entry_terminator": ";",
+                "later_additions": [
+                  {
+                    "page_url": "https://www.example.com/made-up-page",
+                    "prepend": "31,-32,33,34,35,36,37;"
+                  }
+                ]
+              },
+              "payload_post": {
+                "find": "post",
+                "url": {
+                  "rule": "script_url"
+                },
+                "method": "POST",
+                "content_type": "text/made-up",
+                "body": {
+                  "json_member": "made_up_member"
+                }
+              },
+              "visit_done": {
+                "find": "cookie_contains",
+                "name": "made_up_abck",
+                "text": "made-up-done"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "send_the_whole_script",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "send_the_whole_script",
+            "message": "Send the whole script."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script": "var madeUpSensorScript = 1;"
+        }
+      },
+      "answers_with": "payload",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "payload": "made-up payload 1",
+          "context": "made-up visit context 1",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-2",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "context": "made-up visit context 1"
+        }
+      },
+      "answers_with": "payload",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "payload": "made-up payload 2",
+          "context": "made-up visit context 2"
+        }
+      }
+    }
+  ]
+}

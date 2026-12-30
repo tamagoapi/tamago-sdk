@@ -1,0 +1,70 @@
+{
+  "form": 1,
+  "protections": {
+    "reese84": {
+      "script_url": {
+        "find": "first_of",
+        "alternatives": [
+          {
+            "find": "script_text_between",
+            "before": "madeUpAddress = '",
+            "after": "'",
+            "value_matches": "^/made-up/[a-z]+\\?made=[a-z]+$",
+            "take": "last",
+            "resolve_against": "page_url"
+          },
+          {
+            "find": "script_src_without_type",
+            "src_matches": "^/made-up-[a-z]+$",
+            "src_length": 16,
+            "take": "last",
+            "resolve_against": "page_url"
+          }
+        ]
+      },
+      "payload_post": {
+        "find": "post_payload_as_json",
+        "url": {
+          "rule": "script_url",
+          "replace_query": [
+            {
+              "name": "made",
+              "host_of": "page_url"
+            }
+          ]
+        },
+        "method": "POST",
+        "body": {
+          "from": "payload"
+        }
+      },
+      "token_cookie": {
+        "find": "cookie_from_json_answer",
+        "answer_to": {
+          "rule": "payload_post"
+        },
+        "name": "made_up_cookie",
+        "value": {
+          "json_member": "made_up_value"
+        },
+        "domain": {
+          "json_member": "made_up_domain"
+        },
+        "path": "/made-up",
+        "renew_after_seconds": {
+          "json_member": "made_up_seconds"
+        }
+      },
+      "visit_done": {
+        "find": "json_answer_has",
+        "answer_to": {
+          "rule": "payload_post"
+        },
+        "json_member": "made_up_value",
+        "ask_again_after_seconds": {
+          "json_member": "made_up_seconds"
+        }
+      }
+    }
+  }
+}

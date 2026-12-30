@@ -1,0 +1,73 @@
+{
+  "form": 1,
+  "protections": {
+    "sensor": {
+      "script_url": {
+        "find": "script_src",
+        "type": "application/made-up",
+        "src_matches": "^/made-up/[a-z]+\\.js$",
+        "take": "last",
+        "resolve_against": "page_url"
+      },
+      "abck": {
+        "find": "cookie",
+        "name": "made_up_abck"
+      },
+      "bm_sz": {
+        "find": "cookie",
+        "name": "made_up_bm_sz"
+      },
+      "page_inputs": {
+        "find": "page_inputs",
+        "omit_types": [
+          "reset",
+          "image"
+        ],
+        "type_values": {
+          "color": 11,
+          "date": 12
+        },
+        "missing_type": -13,
+        "other_types": "omit",
+        "autocomplete_values": {
+          "nickname": 14,
+          "birthday": 15
+        },
+        "other_autocomplete": 16,
+        "missing_autocomplete": -17,
+        "typed": 18,
+        "required_present": 19,
+        "required_absent": 20,
+        "character_code_units": "utf-16",
+        "missing_id": -21,
+        "missing_name": -22,
+        "default_present": 23,
+        "default_absent": 24,
+        "number_separator": ",",
+        "entry_terminator": ";",
+        "later_additions": [
+          {
+            "page_url": "https://www.example.com/made-up-page",
+            "prepend": "31,-32,33,34,35,36,37;"
+          }
+        ]
+      },
+      "payload_post": {
+        "find": "post",
+        "url": {
+          "rule": "script_url"
+        },
+        "method": "POST",
+        "content_type": "text/made-up",
+        "body": {
+          "json_member": "made_up_member"
+        }
+      },
+      "visit_done": {
+        "find": "cookie_contains",
+        "name": "made_up_abck",
+        "text": "made-up-done"
+      }
+    }
+  }
+}

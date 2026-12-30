@@ -1,0 +1,17 @@
+[package]
+name = "cases"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lints]
+rust = { warnings = "deny" }
+
+[[bin]]
+name = "cases"
+path = "main.rs"
+
+[dependencies]
+serde_json = "1"
+tamagoapi = { path = ".." }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt"] }

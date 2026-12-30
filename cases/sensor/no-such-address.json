@@ -1,0 +1,47 @@
+{
+  "shows": "The address the caller gave leads to nothing of Tamago's.",
+  "caller": [
+    {
+      "calls": "Tamago",
+      "with": {
+        "api_key": "made-up API key",
+        "address": "/made-up"
+      },
+      "gets": {}
+    },
+    {
+      "calls": "usage",
+      "with": {},
+      "gets": {
+        "failure": "not_found",
+        "status": 404,
+        "message": "No such address."
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "GET",
+        "path": "/made-up/v1/usage",
+        "headers": {
+          "x-api-key": "made-up API key"
+        }
+      },
+      "answers_with": "not_found",
+      "answer": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "not_found",
+            "message": "No such address."
+          }
+        }
+      }
+    }
+  ]
+}

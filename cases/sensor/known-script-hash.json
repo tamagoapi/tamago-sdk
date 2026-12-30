@@ -1,0 +1,57 @@
+{
+  "shows": "Tamago knows the script, so its script hash gets the payload and the script is never sent.",
+  "caller": [
+    {
+      "calls": "sensor",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "abck": "made-up-abck-1",
+        "bm_sz": "made-up-bm-sz",
+        "ip": "203.0.113.7",
+        "script_url": "https://www.example.com/made-up/script.js",
+        "page_inputs": "11,-17,18,20,97,197,24;",
+        "page_inputs_later": "11,-17,18,20,97,197,24;",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "payload": "made-up payload 1",
+        "context": "made-up visit context 1"
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "payload",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "payload": "made-up payload 1",
+          "context": "made-up visit context 1"
+        }
+      }
+    }
+  ]
+}

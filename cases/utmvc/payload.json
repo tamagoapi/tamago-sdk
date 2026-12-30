@@ -1,0 +1,49 @@
+{
+  "shows": "One squeezed request with exactly three fields gives a payload. utmvc takes no script hash, so the script goes whole.",
+  "caller": [
+    {
+      "calls": "utmvc",
+      "with": {
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script": "var madeUpUtmvcScript = 1;",
+        "session_ids": [
+          "made-up-session-1",
+          "made-up-session-2"
+        ]
+      },
+      "gets": {
+        "payload": "made-up payload 1"
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/utmvc",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script": "var madeUpUtmvcScript = 1;",
+          "session_ids": [
+            "made-up-session-1",
+            "made-up-session-2"
+          ]
+        }
+      },
+      "answers_with": "payload",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "payload": "made-up payload 1"
+        }
+      }
+    }
+  ]
+}

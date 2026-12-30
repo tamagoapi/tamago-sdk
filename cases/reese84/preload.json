@@ -1,0 +1,107 @@
+{
+  "shows": "Preloading waits out busy until the script is ready, then its script hash gets the payload.",
+  "caller": [
+    {
+      "calls": "preload",
+      "with": {
+        "protection": "reese84",
+        "page_url": "https://www.example.com/",
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {}
+    },
+    {
+      "calls": "reese84",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script_url": "https://www.example.com/made-up/one?made=up",
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "payload": "made-up payload 1"
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/preload",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "protection": "reese84",
+          "page_url": "https://www.example.com/",
+          "script": "var madeUpReese84Script = 1;"
+        }
+      },
+      "answers_with": "busy_with_retry_after",
+      "answer": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "5"
+        },
+        "body": {
+          "error": {
+            "code": "busy",
+            "message": "Busy, try again later."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/preload",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "protection": "reese84",
+          "page_url": "https://www.example.com/",
+          "script": "var madeUpReese84Script = 1;"
+        }
+      },
+      "answers_with": "ready",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "ready": true,
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      },
+      "answers_with": "payload",
+      "answer": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "payload": "made-up payload 1"
+        }
+      }
+    }
+  ]
+}

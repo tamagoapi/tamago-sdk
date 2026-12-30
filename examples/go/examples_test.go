@@ -1,0 +1,202 @@
+package examples_test
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	tamagosName = "api.tamagoapi.com"
+	sitesName   = "www.example.com"
+	rules       = "../../cases/sensor/rules/made-up.json"
+	page        = `<input type="color"><script type="application/made-up" src="/made-up/script.js"></script>`
+	aPayload    = `{"payload":"made-up payload 1","context":"made-up visit context 1"}`
+)
+
+func TestThePayloadExampleGetsAPayload(t *testing.T) {
+	t.Parallel()
+	said, err := runExample(t, "payload", http.StatusOK, aPayload, http.NotFound)
+	if err != nil || said != "made-up payload 1\n" {
+		t.Fatalf("it ends with %v and says %q", err, said)
+	}
+}
+
+func TestThePayloadExampleSaysWhatFailed(t *testing.T) {
+	t.Parallel()
+	said, err := runExample(t, "payload", http.StatusForbidden, `{"error":{"code":"site_not_on_allow_list","message":"Site not on the allow list."}}`, http.NotFound)
+	if err == nil || !strings.HasSuffix(said, "Put the site on your allow list first.\n") {
+		t.Fatalf("it ends with %v and says %q", err, said)
+	}
+}
+
+func TestTheVisitExampleWalksAWholeVisit(t *testing.T) {
+	t.Parallel()
+	site := &standInSite{payloadsUntilDone: 2}
+	said, err := runExample(t, "visit", http.StatusOK, aPayload, site.answer)
+	if err != nil || said != "The visit is done after 2 payloads.\n" {
+		t.Fatalf("it ends with %v and says %q", err, said)
+	}
+	payload := `POST /made-up/script.js text/made-up {"made_up_member":"made-up payload 1"}`
+	if seen := []string{"GET /", "GET /made-up/script.js", payload, payload}; !slices.Equal(site.seen, seen) {
+		t.Errorf("the site was asked for %q", site.seen)
+	}
+}
+
+func TestTheVisitExampleGivesUpByItself(t *testing.T) {
+	t.Parallel()
+	site := &standInSite{payloadsUntilDone: 100}
+	said, err := runExample(t, "visit", http.StatusOK, aPayload, site.answer)
+	if err == nil || !strings.HasSuffix(said, "the site still asks for more payloads\n") {
+		t.Fatalf("it ends with %v and says %q", err, said)
+	}
+	if len(site.seen) != 7 {
+		t.Errorf("the site was asked for %q", site.seen)
+	}
+}
+
+type standInSite struct {
+	payloadsUntilDone int
+	seen              []string
+}
+
+func (s *standInSite) answer(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	s.seen = append(s.seen, strings.TrimSpace(strings.Join([]string{r.Method, r.URL.Path, r.Header.Get("content-type"), string(body)}, " ")))
+	if !strings.HasPrefix(r.UserAgent(), "Mozilla/5.0 ") {
+		http.Error(w, "This is not the caller.", http.StatusForbidden)
+		return
+	}
+	switch {
+	case r.URL.Path == "/":
+		http.SetCookie(w, &http.Cookie{Name: "made_up_abck", Value: "made-up-1"})
+		http.SetCookie(w, &http.Cookie{Name: "made_up_bm_sz", Value: "made-up-2"})
+		_, _ = io.WriteString(w, page)
+	case r.Method == http.MethodGet:
+		_, _ = io.WriteString(w, "var madeUpSensorScript = 1;")
+	case len(s.seen) == 2+s.payloadsUntilDone:
+		http.SetCookie(w, &http.Cookie{Name: "made_up_abck", Value: "made-up-done", Path: "/"})
+	}
+}
+
+func TestTheFrontPageShowsTheExamples(t *testing.T) {
+	page, err := os.ReadFile("../../go/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"payload/main.go", "visit/main.go"} {
+		example, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(page), "```go\n"+string(example)+"```\n") {
+			t.Errorf("the front page of the Go SDK does not show %s as it is", name)
+		}
+	}
+}
+
+func runExample(t *testing.T, name string, status int, answer string, site http.HandlerFunc) (string, error) {
+	t.Helper()
+	folder := t.TempDir()
+	built := filepath.Join(folder, name)
+	if said, err := exec.Command("go", "build", "-o", built, "./"+name).CombinedOutput(); err != nil {
+		t.Fatalf("it does not build: %v\n%s", err, said)
+	}
+	certificate, trusted := certificateForBoth(t, folder)
+	tamago := startServer(t, certificate, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != tamagosName || r.Header.Get("x-api-key") != "made-up API key" {
+			t.Errorf("%s was asked with the API key %q", r.Host, r.Header.Get("x-api-key"))
+		}
+		if r.URL.Path == "/v1/page-parsing-rules" {
+			http.ServeFile(w, r, rules)
+			return
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, answer)
+	})
+	way := httptest.NewServer(leadsTo(map[string]string{
+		tamagosName + ":443": tamago,
+		sitesName + ":443":   startServer(t, certificate, site),
+	}))
+	t.Cleanup(way.Close)
+
+	example := exec.Command(built)
+	example.Env = append(os.Environ(), "TAMAGO_API_KEY=made-up API key", "SSL_CERT_FILE="+trusted,
+		"HTTPS_PROXY="+way.URL, "https_proxy="+way.URL, "NO_PROXY=", "no_proxy=")
+	said, err := example.CombinedOutput()
+	return string(said), err
+}
+
+func startServer(t *testing.T, certificate tls.Certificate, answers http.HandlerFunc) string {
+	t.Helper()
+	server := httptest.NewUnstartedServer(answers)
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}}
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	return server.Listener.Addr().String()
+}
+
+func leadsTo(addresses map[string]string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		address, known := addresses[r.Host]
+		if r.Method != http.MethodConnect || !known {
+			http.Error(w, "This way leads to Tamago and the site only.", http.StatusForbidden)
+			return
+		}
+		server, err := net.Dial("tcp", address)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer server.Close()
+		w.WriteHeader(http.StatusOK)
+		caller, through, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer caller.Close()
+		go func() {
+			_, _ = io.Copy(server, through)
+			_ = server.Close()
+		}()
+		_, _ = io.Copy(caller, server)
+	})
+}
+
+func certificateForBoth(t *testing.T, folder string) (tls.Certificate, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := &x509.Certificate{
+		SerialNumber: big.NewInt(1), DNSNames: []string{tamagosName, sitesName},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true,
+	}
+	signed, err := x509.CreateCertificate(rand.Reader, made, made, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := filepath.Join(folder, "trusted")
+	if err := os.WriteFile(trusted, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: signed}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{signed}, PrivateKey: key}, trusted
+}

@@ -1,0 +1,174 @@
+{
+  "shows": "Each of these failures is handed on under its own kind and never tried again.",
+  "caller": [
+    {
+      "calls": "reese84",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script_url": "https://www.example.com/made-up/one?made=up",
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "failure": "page_not_profiled",
+        "status": 422,
+        "message": "Page not profiled."
+      }
+    },
+    {
+      "calls": "preload",
+      "with": {
+        "protection": "reese84",
+        "page_url": "https://www.example.com/",
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "failure": "script_not_handled",
+        "status": 422,
+        "message": "Script not handled."
+      }
+    },
+    {
+      "calls": "reese84",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script_url": "https://www.example.com/made-up/one?made=up",
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "failure": "site_not_on_allow_list",
+        "status": 403,
+        "message": "Site not on the allow list."
+      }
+    },
+    {
+      "calls": "reese84",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script_url": "https://www.example.com/made-up/one?made=up",
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "failure": "out_of_requests",
+        "status": 402,
+        "message": "Out of requests."
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      },
+      "answers_with": "page_not_profiled",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "page_not_profiled",
+            "message": "Page not profiled."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/preload",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "protection": "reese84",
+          "page_url": "https://www.example.com/",
+          "script": "var madeUpReese84Script = 1;"
+        }
+      },
+      "answers_with": "script_not_handled",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "script_not_handled",
+            "message": "Script not handled."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      },
+      "answers_with": "site_not_on_allow_list",
+      "answer": {
+        "status": 403,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "site_not_on_allow_list",
+            "message": "Site not on the allow list."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      },
+      "answers_with": "out_of_requests",
+      "answer": {
+        "status": 402,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "out_of_requests",
+            "message": "Out of requests."
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "shows": "Tamago stays busy and names no time. The SDK asks again each second, and hands busy on when the next time would pass the caller's time limit.",
+  "caller": [
+    {
+      "calls": "Tamago",
+      "with": {
+        "api_key": "made-up API key",
+        "time_limit": 2.9
+      },
+      "gets": {}
+    },
+    {
+      "calls": "reese84",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "script_url": "https://www.example.com/made-up/one?made=up",
+        "script": "var madeUpReese84Script = 1;"
+      },
+      "gets": {
+        "failure": "busy",
+        "status": 503,
+        "message": "Busy, try again later."
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script_hash": "c83cfb7a0b2369e505fc71e1d5fb844c7de67859d0baf97a14804cf6c90a2b28"
+        }
+      },
+      "answers_with": "send_the_whole_script",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "send_the_whole_script",
+            "message": "Send the whole script."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script": "var madeUpReese84Script = 1;"
+        }
+      },
+      "answers_with": "busy_without_retry_after",
+      "answer": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "busy",
+            "message": "Busy, try again later."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script": "var madeUpReese84Script = 1;"
+        }
+      },
+      "answers_with": "busy_without_retry_after",
+      "answer": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "busy",
+            "message": "Busy, try again later."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/reese84",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "script_url": "https://www.example.com/made-up/one?made=up",
+          "script": "var madeUpReese84Script = 1;"
+        }
+      },
+      "answers_with": "busy_without_retry_after",
+      "answer": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "busy",
+            "message": "Busy, try again later."
+          }
+        }
+      }
+    }
+  ]
+}

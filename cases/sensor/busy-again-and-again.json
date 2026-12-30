@@ -1,0 +1,167 @@
+{
+  "shows": "Tamago stays busy and names no time. The SDK asks again each second, and hands `busy` on when the next time would pass the caller's time limit.",
+  "caller": [
+    {
+      "calls": "Tamago",
+      "with": {
+        "api_key": "made-up API key",
+        "time_limit": 2.9
+      },
+      "gets": {}
+    },
+    {
+      "calls": "sensor",
+      "with": {
+        "page_url": "https://www.example.com/",
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "abck": "made-up-abck-1",
+        "bm_sz": "made-up-bm-sz",
+        "ip": "203.0.113.7",
+        "script_url": "https://www.example.com/made-up/script.js",
+        "page_inputs": "11,-17,18,20,97,197,24;",
+        "page_inputs_later": "11,-17,18,20,97,197,24;",
+        "script": "var madeUpSensorScript = 1;"
+      },
+      "gets": {
+        "failure": "busy",
+        "status": 503,
+        "message": "Busy, try again later."
+      }
+    }
+  ],
+  "site": [],
+  "tamago": [
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script_hash": "25f8b310322a071316157682cc69b67e2e1db873f29f7d0bcd055efd982f27e3"
+        }
+      },
+      "answers_with": "send_the_whole_script",
+      "answer": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "send_the_whole_script",
+            "message": "Send the whole script."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script": "var madeUpSensorScript = 1;"
+        }
+      },
+      "answers_with": "busy_without_retry_after",
+      "answer": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "busy",
+            "message": "Busy, try again later."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script": "var madeUpSensorScript = 1;"
+        }
+      },
+      "answers_with": "busy_without_retry_after",
+      "answer": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "busy",
+            "message": "Busy, try again later."
+          }
+        }
+      }
+    },
+    {
+      "is_asked": {
+        "method": "POST",
+        "path": "/v1/sensor",
+        "headers": {
+          "x-api-key": "made-up API key"
+        },
+        "body": {
+          "page_url": "https://www.example.com/",
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+          "abck": "made-up-abck-1",
+          "bm_sz": "made-up-bm-sz",
+          "ip": "203.0.113.7",
+          "script_url": "https://www.example.com/made-up/script.js",
+          "page_inputs": "11,-17,18,20,97,197,24;",
+          "page_inputs_later": "11,-17,18,20,97,197,24;",
+          "script": "var madeUpSensorScript = 1;"
+        }
+      },
+      "answers_with": "busy_without_retry_after",
+      "answer": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "busy",
+            "message": "Busy, try again later."
+          }
+        }
+      }
+    }
+  ]
+}

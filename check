@@ -1,0 +1,655 @@
+#!/usr/bin/env python3
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tokenize
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from publishing.publish import version_to_publish, what_it_changes
+
+ROOT = Path(__file__).resolve().parent
+FOLDERS = {"rust", "go", "python", "typescript", "cases", "caller-skill", "examples", "publishing"}
+FILES = {"LICENSE", "README.md", "check", "test-check", ".githooks/pre-push",
+         ".github/workflows/check.yml", ".github/workflows/publish.yml", "VERSION", "CHANGELOG.md",
+         "publishing/publish.py", "publishing/stand_ins.py", "publishing/test_publish.py",
+         "NAMES.md", "cases/README.md", "cases/languages.json",
+         "cases/go.mod", "cases/go.sum",
+         "cases/runner/main.go", "cases/runner/case.go", "cases/runner/play.go",
+         "cases/runner/tamago.go", "cases/runner/trust.go", "cases/runner/runner_test.go",
+         "cases/stand-in/main.go", "cases/stand-in/tamago.go", "cases/stand-in/visit.go",
+         "go/README.md", "go/go.mod", "go/go.sum", "go/tamago.go", "go/client.go", "go/failures.go",
+         "go/page.go", "go/rules.go", "go/visit.go", "go/internal/settings/settings.go",
+         "go/tests/go.mod", "go/tests/go.sum", "go/tests/tamago_test.go", "go/tests/visit_test.go",
+         "go/tamago_test.go", "go/visit_test.go",
+         "go/shared-cases/go.mod", "go/shared-cases/go.sum", "go/shared-cases/main.go",
+         "examples/go/go.mod", "examples/go/go.sum", "examples/go/examples_test.go",
+         "examples/go/payload/main.go", "examples/go/visit/main.go",
+         "rust/.gitignore", "rust/Cargo.toml", "rust/Cargo.lock", "rust/README.md",
+         "rust/rust-toolchain.toml", "rust/src/lib.rs", "rust/src/connection.rs",
+         "rust/src/failure.rs", "rust/src/page.rs", "rust/src/rules.rs", "rust/src/sensor.rs",
+         "rust/src/tamago.rs", "rust/src/visit.rs",
+         "rust/cases/Cargo.toml", "rust/cases/main.rs", "rust/tests/connection.rs", "rust/tests/example.rs",
+         "rust/tests/many_callers.rs", "rust/tests/printing.rs", "rust/tests/stand_in/mod.rs",
+         "rust/tests/visits.rs", "examples/rust/get_a_payload.rs", "examples/rust/walk_a_visit.rs",
+         "examples/typescript/payload.mts", "examples/typescript/walk-a-visit.mts",
+         ".gitignore", "examples/python/payload.py", "examples/python/walk_a_visit.py",
+         "python/README.md", "python/pyproject.toml", "python/ruff.toml", "python/shared_cases.py",
+         "python/src/tamagoapi/__init__.py", "python/src/tamagoapi/_connection.py",
+         "python/src/tamagoapi/_failures.py", "python/src/tamagoapi/_page.py",
+         "python/src/tamagoapi/_rules.py", "python/src/tamagoapi/_tamago.py",
+         "python/src/tamagoapi/_visit.py",
+         "python/tests/conftest.py", "python/tests/first_call.py", "python/tests/requirements.txt",
+         "python/tests/test_connection.py", "python/tests/test_front_page.py",
+         "python/tests/test_visits.py", "python/tests/test_what_is_shown.py"}
+FILES |= {"typescript/" + name for name in (
+    ".gitignore", "README.md", "biome.json", "package.json", "package-lock.json",
+    "tsconfig.json", "tsconfig.build.json",
+    "src/connection.ts", "src/failures.ts", "src/index.ts", "src/page.ts", "src/rules.ts",
+    "src/tamago.ts", "src/visit.ts",
+    "test/caller.ts", "test/connection.test.ts", "test/example.test.ts", "test/makes-tamago.ts",
+    "test/printing.test.ts", "test/stand-in.ts", "test/to-the-stand-in.ts",
+    "test/visits.test.ts",
+)}
+SHARED_CASES = {"cases/sensor/" + name + ".json" for name in (
+    "busy-again-and-again",
+    "busy-without-retry-after",
+    "by-hand/busy-for-longer-than-the-time-limit",
+    "by-hand/busy-that-names-zero-seconds",
+    "by-hand/busy-with-retry-after",
+    "by-hand/unknown-code",
+    "connection-ends-between-calls",
+    "failures",
+    "known-script-hash",
+    "no-answer",
+    "no-such-address",
+    "preload",
+    "rules/changed",
+    "rules/made-up",
+    "rules/unknown-form",
+    "rules/unknown-kind",
+    "rules/unknown-kind-elsewhere",
+    "unknown-script-hash",
+    "usage",
+    "visit-address-with-a-line-break",
+    "visit-changed-rule",
+    "visit-input-lists",
+    "visit-inputs-inside-template-and-noscript",
+    "visit-names-outside-plain-english",
+    "visit-page-without-the-script",
+    "visit-rules-address-fails",
+    "visit-the-rules-as-served",
+    "visit-to-done",
+    "visit-unknown-form",
+    "visit-unknown-kind",
+    "visit-unknown-kind-elsewhere",
+    "visit-without-a-cookie",
+)} | {"cases/utmvc/" + name + ".json" for name in (
+    "failures",
+    "no-answer",
+    "payload",
+    "rules/made-up",
+    "visit-page-without-the-script",
+    "visit-second-page",
+    "visit-several-cookies",
+    "visit-to-the-cookie",
+    "visit-too-few-and-too-many-cookies",
+    "visit-without-the-cookies",
+)} | {"cases/reese84/" + name + ".json" for name in (
+    "busy-again-and-again",
+    "busy-without-retry-after",
+    "failures",
+    "known-script-hash",
+    "preload",
+    "rules/made-up",
+    "unknown-script-hash",
+    "visit-answer-without-the-cookie",
+    "visit-page-without-the-script",
+    "visit-renewal",
+    "visit-script-src-without-type",
+    "visit-to-the-cookie",
+)}
+HOSTS = {"example.com", "tamagoapi.com", "discord.gg", "github.com",
+         "users.noreply.github.com", "crates.io", "pypi.org", "registry.npmjs.org", "golang.org",
+         "opencollective.com",
+         "api.tamagoapi.com", "www.example.com", "127.0.0.1", "index.crates.io"}
+NODE_VERSIONS = (22, 24, 26)
+MADE_UP_CASE_VALUES = {"203.0.113.7", "155.0.0.0"}
+MAY_HOLD_MADE_UP_VALUES = SHARED_CASES | {"go/README.md", "go/tamago_test.go", "go/visit_test.go",
+                                           "go/tests/tamago_test.go", "go/tests/visit_test.go",
+                                           "examples/go/payload/main.go", "examples/go/visit/main.go",
+                                           "rust/README.md"}
+CALLER_SKILL = "caller-skill/tamago-caller/"
+PROTECTIONS = ("sensor", "reese84", "utmvc")
+SKILL_PAGES = tuple(CALLER_SKILL + name + ".md" for name in ("SKILL", "page-parsing-rules", "when-a-caller-fails",
+                                                             *PROTECTIONS))
+FILES |= set(SKILL_PAGES)
+GO_FOLDERS = ("go", "go/tests", "go/shared-cases", "examples/go")
+GO_VERSIONS = ("go1.26.12", "go1.27.5")
+NAMES_IN_THE_TEST_SERVER = {"http.request", "http.response.start", "http.response.body"}
+FILE_ENDINGS = {"yml", "toml", "json", "html", "js", "ts", "go", "mod", "sum", "lock",
+                "mts", "tgz", "gz", "whl", "git"}
+FILE_NAMES = {Path(name).name.lower() for name in FILES}
+CARGO_VERSION = r"[0-9]+\.[0-9]+\.[0-9]+([-+][\w.+-]+)?"
+CARGO_LOCK_LINE = re.compile("|".join((
+    re.escape("# This file is automatically @generated by Cargo."),
+    re.escape("# It is not intended for manual editing."),
+    r"|version = [0-9]+|\[\[package\]\]|dependencies = \[|\]",
+    r'name = "[\w-]+"',
+    f'version = "{CARGO_VERSION}"',
+    'source = "' + re.escape("registry+https://github.com/rust-lang/" + "crates.io" + "-index") + '"',
+    r'checksum = "[0-9a-f]{64}"',
+    rf' "[\w-]+( {CARGO_VERSION})?",')))
+ONLY_READS = "permissions:\n  contents: read\n\njobs:\n"
+WHEN_CHECKING = "on: pull_request\n" + ONLY_READS
+WHEN_PUBLISHING = "on:\n  push:\n    branches: [main]\n" + ONLY_READS
+WORKFLOW_VALUE = re.compile(r"\$\{\{ (github|needs|steps)\.[\w.]+ \}\}")
+GIT_SETTINGS = {"core.hookspath", "user.name", "user.email"}
+
+
+def git(*args):
+    return subprocess.check_output(["git", "--no-replace-objects", *args])
+
+
+def check_addresses(place, text, also_allowed=frozenset()):
+    for match in re.finditer(r"/{2}([^/\s?#\"'<>`)]+)", text):
+        if re.sub(r":[0-9]+$", "", match[1].rstrip(".,;:")).lower() not in HOSTS:
+            sys.exit(f"{place}: unapproved web address")
+    for word in re.findall(r"(?<![\w-])[\w-]+(?:\.[\w-]+)+", text):
+        ending = word.lower().rsplit(".", 1)[1]
+        version = re.fullmatch(r"(?:v|go)?[0-9]+(\.[0-9]+){1,2}", word)
+        if version or (len(ending) == 1 and ending.isalpha()) or ending in FILE_ENDINGS:
+            continue
+        if word.lower() not in HOSTS | GIT_SETTINGS | FILE_NAMES | also_allowed:
+            sys.exit(f"{place}: unapproved domain")
+
+
+def go_texts(source):
+    for match in re.finditer(r'''(?s)(/{2}[^\n]*|/\*.*?\*/)|`([^`]*)`|"((?:\\.|[^"\\\n])*)"|'(?:\\.|[^'\\\n])+[']''', source):
+        yield next((group for group in match.groups() if group), "")
+
+
+def rust_texts(source):
+    for match in re.finditer(r'''(?s)(/{2}[^\n]*|/\*.*?\*/)|r(#*)"(.*?)"\2|"((?:\\.|[^"\\])*)"|'(?:\\[^\n]+?|[^'\\\n])[']''', source):
+        yield match[1] or match[3] or match[4] or ""
+
+
+def check_cargo_lock(name, text):
+    for line in text.splitlines():
+        if not CARGO_LOCK_LINE.fullmatch(line):
+            sys.exit(f"{name}: a line Cargo does not write: {line}")
+
+
+def typescript_texts(source):
+    for match in re.finditer(r'''(?s)(/{2}[^\n]*|/\*.*?\*/)|"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'|`((?:\\.|[^`\\])*)`''', source):
+        text = next((group for group in match.groups() if group), "")
+        code_in_text = re.findall(r"\$\{([^}]*)\}", match[4] or "")
+        yield re.sub(r"\$\{[^}]*\}", " ", text) if code_in_text else text
+        for code in code_in_text:
+            yield from typescript_texts(code)
+
+
+def typescript_page_texts(page):
+    parts = re.split(r"(?s)```ts\n(.*?)```", page)
+    yield from parts[::2]
+    for source in parts[1::2]:
+        yield from typescript_texts(source)
+
+
+def package_lock_text(text):
+    return re.sub(r'(?m)^ *"(integrity|license)": "[^"]*",?$', "", text)
+
+
+def python_texts(source):
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type not in (tokenize.NAME, tokenize.OP):
+            yield token.string
+
+
+def check_python_text(name, source):
+    for part in python_texts(source):
+        check_addresses(name, part, MADE_UP_CASE_VALUES | NAMES_IN_THE_TEST_SERVER)
+
+
+def check_file(name, content):
+    if name in {folder + "/.gitkeep" for folder in FOLDERS} and not content.strip():
+        return
+    if name not in FILES and name not in SHARED_CASES:
+        sys.exit(f"{name}: unapproved file")
+    if len(content) > (262144 if name == "rust/Cargo.lock" else 32768) or b"\0" in content:
+        sys.exit(f"{name}: expected a small text file")
+    text = content.decode("utf-8")
+    also_allowed = MADE_UP_CASE_VALUES if name in MAY_HOLD_MADE_UP_VALUES else frozenset()
+    if name in ("check", "test-check") or name.endswith(".py"):
+        check_python_text(name, text)
+    elif name == "python/README.md":
+        for place, part in enumerate(re.split(r"(?ms)^```python\n(.*?)^ {0,3}`{3,}[ \t]*$", text)):
+            if place % 2:
+                check_python_text(name, part)
+            else:
+                check_addresses(name, part)
+    elif name.endswith(".go"):
+        for part in go_texts(text):
+            check_addresses(name, part, also_allowed)
+    elif name == "go/README.md":
+        for place, part in enumerate(re.split(r"(?ms)^```go\n(.*?)^```$", text)):
+            for said in go_texts(part) if place % 2 else [part]:
+                check_addresses(name, said, also_allowed)
+    elif name.endswith(".rs"):
+        for part in rust_texts(text):
+            check_addresses(name, part, MADE_UP_CASE_VALUES)
+    elif name == "rust/Cargo.lock":
+        check_cargo_lock(name, text)
+    elif name == "rust/README.md":
+        for number, part in enumerate(re.split(r"(?ms)^```rust,no_run\n(.*?)^```$", text)):
+            for piece in rust_texts(part) if number % 2 else [part]:
+                check_addresses(name, piece, also_allowed)
+    elif name in SKILL_PAGES:
+        check_addresses(name, text, MADE_UP_CASE_VALUES)
+    elif name.endswith((".ts", ".mts")) or name == "typescript/README.md":
+        read = typescript_page_texts if name.endswith(".md") else typescript_texts
+        for part in read(text):
+            check_addresses(name, part, MADE_UP_CASE_VALUES)
+    elif name == "python/pyproject.toml":
+        check_addresses(name, re.sub(r"(?m)^\[project\.urls\]$", "", text))
+    elif name.startswith(".github/workflows/"):
+        check_addresses(name, WORKFLOW_VALUE.sub("", text))
+        check_workflow(name, text)
+    elif name == "typescript/package-lock.json":
+        check_addresses(name, package_lock_text(text))
+    else:
+        check_addresses(name, text, also_allowed)
+    if name in ("LICENSE", "README.md") and re.search(r"[<>{}]", text):
+        sys.exit(f"{name}: expected plain text or Markdown")
+
+
+def check_workflow(name, text):
+    publishes = name == ".github/workflows/publish.yml"
+    head, _, rest = text.partition("\n")
+    if not head.startswith("name: ") or not rest.startswith(WHEN_PUBLISHING if publishes else WHEN_CHECKING):
+        sys.exit(f"{name}: expected it to run {'after a merge' if publishes else 'for a pull request'} and only read")
+    before, _, publishing = text.partition("\n  publish:\n") if publishes else (text, "", "")
+    if "write" in before or re.search(r"(?m)^ {0,2}\S", publishing):
+        sys.exit(f"{name}: only the job that publishes, the last one, may write")
+    if re.search(r"\bsecrets\b", text):
+        sys.exit(f"{name}: no publishing secret is stored")
+
+
+def check_tree(commit, seen):
+    for entry in git("ls-tree", "-rz", commit).split(b"\0")[:-1]:
+        info, name = entry.split(b"\t", 1)
+        mode, _, blob = info.split()
+        if mode not in (b"100644", b"100755"):
+            sys.exit(f"{name.decode()}: expected an ordinary file")
+        if (name, blob) not in seen:
+            check_file(name.decode(), git("cat-file", "blob", blob))
+            seen.add((name, blob))
+
+
+def check_working_files():
+    for name in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split(b"\0")[:-1]:
+        path = Path(name.decode())
+        if path.is_symlink() or not path.is_file():
+            sys.exit(f"{path}: expected an ordinary file")
+        check_file(str(path), path.read_bytes())
+
+
+def check_commit(commit):
+    author, committer, message = git("show", "-s", "--format=%ae%x00%ce%x00%B", commit).split(b"\0", 2)
+    for role, email in (("author", author), ("committer", committer)):
+        if email not in (b"support@tamagoapi.com", b"noreply@github.com") and not re.fullmatch(
+            rb"(?:[0-9]+\+)?[a-zA-Z0-9-]+(?:\[bot\])?@users\.noreply\.github\.com", email
+        ):
+            sys.exit(f"{commit}: unapproved {role} address")
+    if re.search(rb"(?im)^\s*co[- ]?authored[- ]?by\s*:", message):
+        sys.exit(f"{commit}: co-author line")
+    check_addresses(commit, message.decode())
+
+
+def pushed_commits():
+    for line in sys.stdin:
+        _, tip, _, _ = line.split()
+        if tip.strip("0"):
+            if git("cat-file", "-t", tip) != b"commit\n":
+                sys.exit("Only branches and lightweight tags on commits may be pushed")
+            yield tip
+
+
+def check_files(before_a_push=False):
+    if before_a_push:
+        tips = list(pushed_commits())
+    else:
+        check_working_files()
+        what_it_changes(version_to_publish())
+        tips = ["HEAD"]
+    if not tips:
+        return
+    if git("rev-parse", "--is-shallow-repository") != b"false\n":
+        sys.exit("Fetch the full history before checking")
+    seen = set()
+    for commit in git("rev-list", *tips).decode().splitlines():
+        check_commit(commit)
+        check_tree(commit, seen)
+    print("Repository checks passed", flush=True)
+
+
+def cases_of(protections=PROTECTIONS):
+    for protection in protections:
+        for path in sorted((ROOT / "cases" / protection).glob("**/*.json")):
+            yield json.loads(path.read_text())
+
+
+def answers_in_the_cases():
+    for case in cases_of():
+        for exchange in case.get("tamago", []):
+            if exchange["answers_with"] not in ("no_answer", "page_parsing_rules", "made_up_code"):
+                yield exchange["is_asked"], exchange["answer"]
+
+
+def skill_tables(page):
+    for part in re.split(r"(?m)^#+ ", page)[1:]:
+        title, _, text = part.partition("\n")
+        rows = re.findall(r"(?m)^\| `(\w+)` \|(?: ([0-9]{3}) \|)?", text)
+        if rows:
+            yield title.replace("`", ""), rows
+
+
+def page_of_the_table(title):
+    address = re.match(r"POST /v1/(\w+), ", title)
+    return CALLER_SKILL + (address[1] if address and address[1] in PROTECTIONS else "SKILL") + ".md"
+
+
+def expected_skill_tables():
+    failures, fields = set(), {}
+    for asked, answer in answers_in_the_cases():
+        address = f"{asked['method']} {asked['path']}"
+        if answer["status"] != 200:
+            failures.add((answer["body"]["error"]["code"], str(answer["status"])))
+            continue
+        place = "request"
+        if address == "POST /v1/sensor":
+            place = "later request of the same visit" if "context" in asked["body"] else "first request of a visit"
+        if "body" in asked:
+            fields.setdefault(f"{address}, {place}", set()).update(asked["body"])
+        fields.setdefault(f"{address}, answer", set()).update(answer["body"])
+    tables = {name: {} for name in SKILL_PAGES}
+    tables[SKILL_PAGES[0]]["Failures"] = failures
+    for title, names in fields.items():
+        tables[page_of_the_table(title)][title] = {(name, "") for name in names}
+    return tables
+
+
+def check_skill_tables(name, page, expected):
+    tables = list(skill_tables(page))
+    written = dict(tables)
+    if len(written) != len(tables):
+        sys.exit(f"{name}: two tables under one title")
+    for title in sorted(written.keys() | expected.keys()):
+        differing = set(written.get(title, [])) ^ expected.get(title, set())
+        if differing or len(written.get(title, [])) != len(expected.get(title, ())):
+            names = ", ".join(sorted(" ".join(row).strip() for row in differing)) or "a row that is there twice"
+            sys.exit(f"{name}: {title}: differs from the shared cases in {names}")
+
+
+def words_of_the_cases(value):
+    if isinstance(value, dict):
+        yield from value
+        value = list(value.values())
+    if isinstance(value, list):
+        for inner in value:
+            yield from words_of_the_cases(inner)
+    elif isinstance(value, str):
+        yield value
+
+
+def check_skill():
+    pages = {name: (ROOT / name).read_text() for name in SKILL_PAGES}
+    skill = pages[SKILL_PAGES[0]]
+    head = re.match(r"---\nname: ([a-z0-9-]{1,64})\ndescription: ([^\n]{1,1024})\n---\n", skill)
+    if not head or head[1] != Path(CALLER_SKILL).name or ": " in head[2]:
+        sys.exit(f"{SKILL_PAGES[0]}: expected a name, the folder's own, and a description of one line")
+    expected = expected_skill_tables()
+    known = {word for case in cases_of() for word in words_of_the_cases(case)}
+    for name, page in pages.items():
+        check_skill_tables(name, page, expected[name])
+        for word in re.findall(r"`([a-z]+(?:_[a-z]+)+)`", page):
+            if word not in known:
+                sys.exit(f"{name}: {word} is in no shared case")
+        if re.search(r"(?i)\btamagoapi\b(?!\.com)|\btamago-sdk\b", page):
+            sys.exit(f"{name}: names a package")
+        if re.search(r"(?i)\b(npm|pnpm|yarn|bun|pip3?|pipx|uv|poetry|cargo|gem|bundle|composer|dotnet|mix|luarocks|go)"
+                     r"\s+(install|i|add|get|require|package|mod)\b", page):
+            sys.exit(f"{name}: holds an install command")
+        for target in re.findall(r"\]\(([^)#]*)(?:#[^)]*)?\)", page):
+            if target and CALLER_SKILL + target not in pages:
+                sys.exit(f"{name}: links to {target}, which is not in the caller skill")
+    check_rules_in_the_skill(pages)
+    check_worked_examples(pages)
+    print("The caller skill agrees with the shared cases", flush=True)
+
+
+def kinds_in(rules):
+    if isinstance(rules, dict):
+        return ({rules["find"]} if "find" in rules else set()) | kinds_in(list(rules.values()))
+    return set().union(*map(kinds_in, rules)) if isinstance(rules, list) else set()
+
+
+def check_rules_in_the_skill(pages):
+    kinds = {}
+    for protection in PROTECTIONS:
+        name = CALLER_SKILL + protection + ".md"
+        rules = json.loads((ROOT / "cases" / protection / "rules/made-up.json").read_text())["protections"][protection]
+        shown = re.search(r"(?s)```json\n(.*?)```", pages[name])
+        if not shown or json.loads(shown[1]) != rules:
+            sys.exit(f"{name}: the example differs from the made-up rules of the shared cases")
+        kinds[name] = kinds_in(rules)
+    shared = {kind for kind in set().union(*kinds.values()) if sum(kind in some for some in kinds.values()) > 1}
+    for name, expected in {**{name: some - shared for name, some in kinds.items()}, SKILL_PAGES[1]: shared}.items():
+        if sorted(re.findall(r"(?m)^### `(\w+)`$", pages[name])) != sorted(expected):
+            sys.exit(f"{name}: expected one part for each kind of rule: {', '.join(sorted(expected))}")
+
+
+def case_named(name):
+    return json.loads((ROOT / "cases" / (name + ".json")).read_text())
+
+
+def request_with(case, field):
+    return next(e["is_asked"]["body"] for e in case["tamago"] if field in e["is_asked"].get("body", {}))
+
+
+def calls_of(case, name):
+    return next(call for call in case["caller"] if call["calls"] == name)
+
+
+def texts_of_the_sensor_example():
+    case, letters = case_named("sensor/visit-input-lists"), case_named("sensor/visit-names-outside-plain-english")
+    asked = request_with(case, "page_inputs")
+    sums = request_with(letters, "page_inputs")["page_inputs"].split(",")[4:6]
+    names = re.search(r'id="([^"]*)" name="([^"]*)"', calls_of(letters, "start_visit")["with"]["page"])
+    yield calls_of(case, "start_visit")["with"]["page"]
+    yield f"`{names[1]}` gives `{sums[0]}`, and `{names[2]}` gives `{sums[1]}`"
+    for name in ("page_url", "page_inputs", "page_inputs_later"):
+        yield f"`{asked[name]}`"
+
+
+def texts_of_the_reese84_example():
+    case, other = case_named("reese84/visit-to-the-cookie"), case_named("reese84/visit-script-src-without-type")
+    post, sent = calls_of(case, "script_fetched")["gets"], calls_of(case, "payload_sent")
+    cookie = sent["gets"]
+    for start in (calls_of(case, "start_visit"), calls_of(other, "start_visit")):
+        yield start["with"]["page"]
+        yield f"address is `{start['gets']['url']}`"
+    yield f"`{post['method']}` to `{post['url']}`"
+    yield (f"answers `{sent['with']['answer']}`. The cookie is `{cookie['name']}` with the value `{cookie['value']}`, "
+           f"for the domain `{cookie['domain']}`, and it is renewed after {cookie['renew_in_seconds']} seconds")
+
+
+def texts_of_the_utmvc_example():
+    case = case_named("utmvc/visit-several-cookies")
+    start, fetched = calls_of(case, "start_visit"), calls_of(case, "script_fetched")
+    held = ", ".join(f"`{cookie['name']}={cookie['value']}`" for cookie in fetched["with"]["cookies"])
+    last = fetched["gets"]["then_fetch"]
+    yield start["with"]["page"]
+    yield f"address is `{start['gets']['url']}`"
+    yield f"{held}. `session_ids` is `{json.dumps(request_with(case, 'session_ids')['session_ids'])}`"
+    yield f"the cookie `{fetched['gets']['name']}`"
+    yield f"`{last['method']}` to `{last['url'].replace('{javascript_math_random}', '0.5312874')}`"
+
+
+def check_worked_examples(pages):
+    for protection, texts in (("sensor", texts_of_the_sensor_example()), ("reese84", texts_of_the_reese84_example()),
+                              ("utmvc", texts_of_the_utmvc_example())):
+        name = CALLER_SKILL + protection + ".md"
+        for text in texts:
+            if text not in pages[name]:
+                sys.exit(f"{name}: the worked example differs from the shared cases: expected {text}")
+        agents = {exchange["is_asked"]["body"]["user_agent"] for case in cases_of([protection]) for exchange in case.get("tamago", [])
+                  if "user_agent" in exchange["is_asked"].get("body", {}) and exchange["answers_with"] == "payload"}
+        for agent in agents:
+            if f"today `{agent}`" not in pages[name]:
+                sys.exit(f"{name}: does not name the user agent of the shared cases")
+
+
+def check_rust():
+    folder = ROOT / "rust"
+    toolchain = tomllib.loads((folder / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    if f"Tested on Rust {toolchain}" not in (folder / "README.md").read_text():
+        sys.exit(f"rust/README.md: expected the tested version, Rust {toolchain}")
+    run_in(folder, "cargo", "fmt", "--all", "--check")
+    run_in(folder, "cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings")
+    run_in(folder, "cargo", "test", "--locked", "--workspace")
+
+
+def check_python():
+    folder = ROOT / "python"
+    versions = re.findall(r'"Programming Language :: Python :: (.*)"', (folder / "pyproject.toml").read_text())
+    with ThreadPoolExecutor() as running:
+        results = list(running.map(lambda version: python_differences(folder, version), versions))
+    for version, (failed, said) in zip(versions, results):
+        print(f"Python {version}:\n{said}", flush=True)
+    if not versions or any(failed for failed, _ in results):
+        sys.exit("Failed: the Python package")
+
+
+def python_differences(folder, version):
+    prepared = ["uv", "run", "-q", "--isolated", "--no-project", "--python", version,
+                "--with-editable", ".", "--with-requirements", "tests/requirements.txt"]
+    said = ""
+    for command in (["ruff", "format", "--no-cache", "--check", ".", "../examples"],
+                    ["ruff", "check", "--no-cache", ".", "../examples"],
+                    ["python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"]):
+        ran = subprocess.run(prepared + command, cwd=folder, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        said += ran.stdout
+        if ran.returncode:
+            return True, said
+    return False, said
+
+
+def check_cases(languages):
+    folder = ROOT / "cases"
+    if not languages:
+        check_go_format(folder)
+        run_in(folder, "go", "vet", "./...")
+        run_in(folder, "go", "test", "-count=1", "./...")
+    run_in(folder, "go", "run", "./runner", *languages)
+
+
+def check_go():
+    for folder in GO_FOLDERS:
+        check_go_format(ROOT / folder)
+    front_page = (ROOT / "go/README.md").read_text()
+    for version in GO_VERSIONS:
+        named = "Go " + version.removeprefix("go").rsplit(".", 1)[0]
+        if named not in front_page:
+            sys.exit(f"go/README.md: does not name {named}")
+        for folder in GO_FOLDERS:
+            run_in(ROOT / folder, "go", "vet", "./...", GOTOOLCHAIN=version)
+            run_in(ROOT / folder, "go", "test", "-race", "-count=1", "./...", GOTOOLCHAIN=version)
+        print(f"The Go SDK's checks passed on {version}", flush=True)
+    with tempfile.TemporaryDirectory() as built:
+        run_in(ROOT / "cases", "go", "build", "-o", built, "./runner")
+        print(f"The shared cases on {GO_VERSIONS[0]}:", flush=True)
+        run_in(ROOT / "cases", built + "/runner", "go", GOTOOLCHAIN=GO_VERSIONS[0])
+
+
+def check_go_format(folder):
+    unformatted = subprocess.check_output(["gofmt", "-l", "."], cwd=folder, text=True).split()
+    if unformatted:
+        sys.exit("gofmt changes " + ", ".join(unformatted))
+
+
+def node_folders():
+    found = {}
+    for folder in os.get_exec_path():
+        node = Path(folder) / "node"
+        if os.access(node, os.X_OK):
+            version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout
+            found.setdefault(re.match(r"v?([0-9]*)", version)[1], folder)
+    missing = [str(version) for version in NODE_VERSIONS if str(version) not in found]
+    if missing:
+        sys.exit("Put each of these on the PATH: Node " + ", ".join(missing))
+    return [found[str(version)] for version in NODE_VERSIONS]
+
+
+def check_typescript():
+    nodes = node_folders()
+    for folder in nodes:
+        path = folder + os.pathsep + os.environ["PATH"]
+        run_in(ROOT, "node", "--version", PATH=path)
+        run_in(ROOT / "cases", "go", "run", "./runner", "typescript", PATH=path)
+        if folder == nodes[0]:
+            run_in(ROOT / "typescript", "npm", "run", "lint", PATH=path)
+        run_in(ROOT / "typescript", "npm", "test", PATH=path)
+
+
+def check_packages():
+    run_in(ROOT, sys.executable, "publishing/test_publish.py")
+
+
+def run_in(folder, *command, **settings):
+    if subprocess.run(command, cwd=folder, env={**os.environ, **settings}).returncode:
+        sys.exit("Failed: " + " ".join(command))
+
+
+def main():
+    match sys.argv[1:]:
+        case []:
+            check_files()
+            check_skill()
+            check_rust()
+            check_cases([])
+            check_go()
+            check_python()
+            check_typescript()
+            check_packages()
+        case ["packages"]:
+            check_packages()
+        case ["typescript"]:
+            check_typescript()
+        case ["--pre-push"]:
+            check_files(before_a_push=True)
+        case ["files"]:
+            check_files()
+        case ["skill"]:
+            check_skill()
+        case ["rust"]:
+            check_rust()
+        case ["go"]:
+            check_go()
+        case ["python"]:
+            check_python()
+        case ["cases", *languages] if len(languages) < 2:
+            check_cases(languages)
+        case _:
+            sys.exit("Use ./check, ./check files, ./check skill, ./check rust, ./check go, ./check python, "
+                     "./check typescript, ./check packages, or ./check cases with one language or none")
+
+
+if __name__ == "__main__":
+    main()

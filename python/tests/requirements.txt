@@ -1,0 +1,4 @@
+hypercorn==0.18.0
+pytest==9.2.0
+ruff==0.17.8
+trustme==1.2.1
