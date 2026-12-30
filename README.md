@@ -1,17 +1,24 @@
 # Tamago SDK
 
 The Tamago SDK lets your application talk to the [Tamago API](https://tamagoapi.com).
-The packages for [Rust](rust/README.md), [Go](go/README.md),
-[Python](python/README.md) and [TypeScript and JavaScript](typescript/README.md)
-each get a sensor payload with one call. They also read the site's page and
-walk a whole visit. No version has been published yet.
+Each package gets a sensor payload with one call. It also reads the site's page and
+walks a whole visit.
+
+| Language | Install it |
+|---|---|
+| [Rust](rust/README.md) | `cargo add tamagoapi` |
+| [Go](go/README.md) | `go get github.com/tamagoapi/tamago-sdk/go` |
+| [Python](python/README.md) | `pip install tamagoapi` |
+| [TypeScript and JavaScript](typescript/README.md) | `npm install tamagoapi` |
+
+Version 0.1.0 covers sensor only. The other protections follow in later versions.
 [NAMES.md](NAMES.md) lists what you call
 and each failure, the same in all four languages.
 
-Another language, or a coding agent that writes the call for you? Give the agent
-the [caller skill](caller-skill/tamago-caller/SKILL.md): the folder
-`caller-skill/tamago-caller` in the Agent Skills format. With it, the agent
-writes or fixes the part of your program that calls Tamago by hand.
+Another language, another protection, or a coding agent that writes the call for
+you? Give the agent the [caller skill](caller-skill/tamago-caller/SKILL.md): the
+folder `caller-skill/tamago-caller` in the Agent Skills format. With it, the agent
+writes or fixes the part of your program that calls Tamago, with the SDK or by hand.
 
 Questions? Join our [Discord server](https://discord.gg/sUUHb6Cqg2)
 or email [support@tamagoapi.com](mailto:support@tamagoapi.com).

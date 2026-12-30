@@ -1,7 +1,12 @@
 # Tamago for Python
 
 The Python package of the [Tamago API](https://tamagoapi.com), `tamagoapi`.
-No version has been published yet.
+
+```sh
+pip install tamagoapi
+```
+
+Version 0.1.0 covers sensor only. The other protections follow in later versions.
 
 Tested on Python 3.11, 3.12, 3.13, 3.14 and 3.15.
 
@@ -10,7 +15,7 @@ Tested on Python 3.11, 3.12, 3.13, 3.14 and 3.15.
 You fetch the page and hand it over. Each step then says what to do next, until
 `Done`. You make every request to the site yourself, with the HTTP client you
 like, and hand over the cookies you hold. The SDK reads the page and talks only
-to Tamago. This is [an example](../examples/python/walk_a_visit.py) the tests run.
+to Tamago. This is [an example](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/python/walk_a_visit.py) the tests run.
 
 ```python
 import os
@@ -68,7 +73,7 @@ print(f"The visit is done after {payloads} payloads.")
 
 For a caller that reads the site's pages itself. Every value below is made up.
 Yours come from the site's page, its cookies and your own caller. This is
-[an example](../examples/python/payload.py) the tests run.
+[an example](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/python/payload.py) the tests run.
 
 ```python
 import os
@@ -105,7 +110,7 @@ print(answer.payload)
 ## Failures
 
 Each failure is an exception of its own, all under `Failure`. Their names are
-those of [the list of failures](../NAMES.md#failures) with capital letters:
+those of [the list of failures](https://github.com/tamagoapi/tamago-sdk/blob/main/NAMES.md#failures) with capital letters:
 `out_of_requests` is `OutOfRequests`. Each has `message`, and those Tamago
 answered with also have `status` and `code`. `NotFoundOnPage` names in `missing`
 the rule that finds nothing on the page or in your cookies. `UpdateTheSdk` means

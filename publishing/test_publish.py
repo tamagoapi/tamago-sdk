@@ -129,7 +129,8 @@ class Publishing(unittest.TestCase):
         after_the_first = build.partition(COMMANDS[0])[2].split("\n      - ")[1:]
         for step in after_the_first:
             self.assertRegex(step, r"^if: \$\{\{ steps\.new\.outputs\.version \}\}\n")
-        self.assertRegex(publish, r"^    needs: build\n    if: \$\{\{ needs\.build\.outputs\.version \}\}\n")
+        self.assertRegex(publish, r"^    needs: build\n    if: \$\{\{ needs\.build\.outputs\.version \}\}\n"
+                                  r"    runs-on: ubuntu-latest\n    environment: registries\n")
 
     def test_a_merge_without_a_new_version_publishes_nothing(self):
         for status, said, published in self.without_a_new_version:

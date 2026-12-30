@@ -3,7 +3,12 @@
 Walk a visit from the site's page to the last payload, or get one payload with
 one call.
 The package `tamagoapi` holds JavaScript and its types, so it works from both.
-It is not published yet.
+
+```sh
+npm install tamagoapi
+```
+
+Version 0.1.0 covers sensor only. The other protections follow in later versions.
 
 It is tested on Node 22, 24 and 26, the versions with long-term support on
 29 December 2026. It needs Node 22.19 or newer. Bun, Deno and browsers are not
@@ -17,7 +22,7 @@ like, and hand over the cookies you hold. The SDK reads the page and talks only
 to Tamago.
 
 Put your API key in `TAMAGO_API_KEY`. This is
-[walk-a-visit.mts](../examples/typescript/walk-a-visit.mts), which the tests run:
+[walk-a-visit.mts](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/typescript/walk-a-visit.mts), which the tests run:
 
 ```ts
 import { Tamago } from "tamagoapi";
@@ -84,7 +89,7 @@ console.log(`The visit is done after ${payloads} payloads.`);
 ## Get one payload
 
 For a caller that reads the site's pages itself. This is
-[payload.mts](../examples/typescript/payload.mts):
+[payload.mts](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/typescript/payload.mts):
 
 ```ts
 import { Busy, Failure, Tamago } from "tamagoapi";
@@ -155,7 +160,7 @@ a `message`. Those Tamago answered with have the `status` too.
 `BadRequest`, `ScriptNotHandled`, `SendTheWholeScript`, `PageNotProfiled`,
 `Busy`, `NoAnswer`, `NotFoundOnPage`, `UpdateTheSdk`, `Other`
 
-[NAMES.md](../NAMES.md) says when each one comes. The SDK tries again by itself
+[NAMES.md](https://github.com/tamagoapi/tamago-sdk/blob/main/NAMES.md) says when each one comes. The SDK tries again by itself
 on `Busy` only, within your time limit. `Busy` has `retryAfter`, in seconds,
 when Tamago names a time. An answer that is not Tamago's own, such as an error
 page of a server in between, is a `NoAnswer`. `NotFoundOnPage` names in `missing`

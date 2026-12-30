@@ -33,7 +33,7 @@ export interface SensorPayload {
 }
 
 export interface PreloadFields {
-  protection: "sensor" | "sbsd" | "reese84";
+  protection: "sensor" | "reese84";
   pageUrl: string;
   script: string;
 }

@@ -4,7 +4,12 @@ Walk a sensor visit with [Tamago](https://tamagoapi.com), from the page to the
 last payload, or get one payload with one call. Your own code makes every
 request to the site.
 
-No version has been published yet. Tested on Go 1.26 and Go 1.27.
+```sh
+go get github.com/tamagoapi/tamago-sdk/go
+```
+
+Version 0.1.0 covers sensor only. The other protections follow in later versions.
+Tested on Go 1.26 and Go 1.27.
 
 ## Walk a visit
 
@@ -208,7 +213,7 @@ ends.
 ## Failures
 
 Each failure has a type of its own, such as `Busy` or `OutOfRequests`, and the
-example shows how to find one. [The list of failures](../NAMES.md#failures) says
+example shows how to find one. [The list of failures](https://github.com/tamagoapi/tamago-sdk/blob/main/NAMES.md#failures) says
 when each arrives. Those with a status there have `Code`, `Message` and
 `Status`, and so has `Other`. `Busy` has `RetryAfter`. When your context ends a
 call, the failure also holds that context's error.

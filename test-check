@@ -293,6 +293,22 @@ class RepositoryChecks(unittest.TestCase):
         for new in ("pip install made-up", "npm i made-up", "cargo add made-up", "gem install made-up"):
             self.refused_skill("SKILL.md", "## Steps", f"{new}\n\n## Steps", "holds an install command")
 
+    def test_install_commands_that_differ(self):
+        self.refused_skill("sdk.md", "`cargo add tamagoapi`", "`cargo add tamago`", "holds an install command")
+        self.refused_skill("sdk.md", "## Steps", "pip install made-up\n\n## Steps", "holds an install command")
+        self.refused_skill("sdk.md", "`npm install tamagoapi`", "`tamagoapi`", "expected one install command for typescript")
+        for language, command in (("rust", "cargo add tamagoapi"), ("python", "pip install tamagoapi"),
+                                  ("go", "go get github.com/tamagoapi/tamago-sdk/go"),
+                                  ("typescript", "npm install tamagoapi")):
+            for name, written in (("README.md", f"| `{command}` |"),
+                                  (f"{language}/README.md", f"```sh\n{command}\n```\n")):
+                text = (self.repo / name).read_text()
+                self.assertIn(written, text)
+                for other in ("install it", written + "\n" + written):
+                    (self.repo / name).write_text(text.replace(written, other))
+                    self.run_command("./check", "skill", reject=f"{name}: expected ")
+                (self.repo / name).write_text(text)
+
     def test_form_of_the_caller_skill(self):
         for old, new in (("name: tamago-caller", "name: caller"), ("description: ", "about: "),
                          ("description: ", "description: " + "a" * 1024)):

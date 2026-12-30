@@ -4,7 +4,8 @@ The SDK has the same names in Rust, Go, Python and TypeScript, each with its
 language's own capital letters: `start_visit` in Rust and Python is
 `StartVisit` in Go and `startVisit` in TypeScript.
 
-No version has been published yet, so a name can still change.
+Version 0.1.0 has what sensor needs. What this page says about reese84 and utmvc
+is not in a published version yet.
 
 ## What you call
 

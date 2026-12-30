@@ -2,8 +2,15 @@
 
 Walk a visit with the [Tamago API](https://tamagoapi.com), from the page to the
 last payload, or get one payload with one call.
-No version has been published yet. Tested on Rust 1.101.0, the newest stable
-version, and used with `tokio`.
+
+```sh
+cargo add tamagoapi
+```
+
+Version 0.1.0 covers sensor only. The other protections follow in later versions.
+Tested on Rust 1.101.0, the newest stable version, and used with `tokio`.
+The examples also need `cargo add tokio --features macros,rt-multi-thread`, and
+the first one `cargo add reqwest`.
 
 ## Walk a visit
 
