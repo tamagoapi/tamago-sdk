@@ -4,7 +4,10 @@ use std::fmt;
 use serde_json::{Value, json};
 
 use crate::page::Page;
-use crate::rules::{Cookie, PayloadPost, PayloadUrl, SensorRules, VisitDone};
+use crate::rules::{
+    self, Cookie, PayloadPost, PayloadUrl, ScriptUrl, SensorRules, UtmvcRules, VisitDone,
+};
+use crate::utmvc::UtmvcVisit;
 use crate::{Failure, SensorRequest, Tamago};
 
 #[derive(Clone, Copy, Default)]
@@ -30,11 +33,33 @@ pub enum Step {
         content_type: String,
         body: String,
     },
+    #[non_exhaustive]
+    SetCookie {
+        name: String,
+        value: String,
+        then_fetch: Option<ThenFetch>,
+    },
     Done,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ThenFetch {
+    pub url: String,
+    pub method: String,
 }
 
 pub struct Visit {
     tamago: Tamago,
+    walks: Walks,
+}
+
+enum Walks {
+    Sensor(Box<SensorVisit>),
+    Utmvc(Box<UtmvcVisit>),
+}
+
+struct SensorVisit {
     rules: SensorRules,
     page_url: String,
     user_agent: String,
@@ -51,17 +76,73 @@ impl Visit {
         served: &Value,
         request: VisitRequest<'_>,
     ) -> Result<(Self, Step), Failure> {
-        let rules = SensorRules::read(served, request.protection)?;
-        let page = Page::new(request.page_url, request.page);
-        let script_url = page
-            .script_url(&rules.script_url)
-            .ok_or_else(|| Failure::not_found_on_page("script_url"))?;
-        let (page_inputs, page_inputs_later) = page.input_lists(&rules.page_inputs);
-        let step = Step::FetchScript {
-            url: script_url.clone(),
+        let (walks, url) = match request.protection {
+            "sensor" => {
+                let visit = SensorVisit::start(rules::read(served, "sensor")?, request)?;
+                let url = visit.script_url.clone();
+                (Walks::Sensor(Box::new(visit)), url)
+            }
+            "utmvc" => {
+                let rules: UtmvcRules = rules::read(served, "utmvc")?;
+                let page = Page::new(request.page_url, request.page);
+                let url = script_url(&page, &rules.script_url)?;
+                let visit = UtmvcVisit {
+                    rules,
+                    page_url: request.page_url.to_owned(),
+                    user_agent: request.user_agent.to_owned(),
+                };
+                (Walks::Utmvc(Box::new(visit)), url)
+            }
+            _ => return Err(Failure::UpdateTheSdk {}),
         };
-        let visit = Self {
-            tamago,
+        Ok((Self { tamago, walks }, Step::FetchScript { url }))
+    }
+
+    pub async fn script_fetched(
+        &mut self,
+        script: &str,
+        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+    ) -> Result<Step, Failure> {
+        let cookies = in_order(cookies);
+        match &mut self.walks {
+            Walks::Sensor(visit) => {
+                let cookies = by_name(cookies);
+                visit.script_fetched(&self.tamago, script, &cookies).await
+            }
+            Walks::Utmvc(visit) => visit.script_fetched(&self.tamago, script, &cookies).await,
+        }
+    }
+
+    pub async fn payload_sent(
+        &mut self,
+        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+    ) -> Result<Step, Failure> {
+        let cookies = by_name(cookies);
+        match &mut self.walks {
+            Walks::Sensor(visit) if !visit.is_done(&cookies) => {
+                visit.payload_sent(&self.tamago, &cookies).await
+            }
+            Walks::Sensor(_) | Walks::Utmvc(_) => Ok(Step::Done),
+        }
+    }
+
+    pub fn is_done(
+        &self,
+        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+    ) -> bool {
+        match &self.walks {
+            Walks::Sensor(visit) => visit.is_done(&by_name(cookies)),
+            Walks::Utmvc(visit) => visit.is_done(),
+        }
+    }
+}
+
+impl SensorVisit {
+    fn start(rules: SensorRules, request: VisitRequest<'_>) -> Result<Self, Failure> {
+        let page = Page::new(request.page_url, request.page);
+        let script_url = script_url(&page, &rules.script_url)?;
+        let (page_inputs, page_inputs_later) = page.input_lists(&rules.page_inputs);
+        Ok(Self {
             rules,
             page_url: request.page_url.to_owned(),
             user_agent: request.user_agent.to_owned(),
@@ -70,14 +151,14 @@ impl Visit {
             page_inputs,
             page_inputs_later,
             context: None,
-        };
-        Ok((visit, step))
+        })
     }
 
-    pub async fn script_fetched(
+    async fn script_fetched(
         &mut self,
+        tamago: &Tamago,
         script: &str,
-        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+        cookies: &HashMap<String, String>,
     ) -> Result<Step, Failure> {
         let request = SensorRequest {
             script_url: Some(&self.script_url),
@@ -86,40 +167,33 @@ impl Visit {
             page_inputs_later: Some(&self.page_inputs_later),
             ..SensorRequest::default()
         };
-        let (step, context) = self.payload(request, &by_name(cookies)).await?;
+        let (step, context) = self.payload(tamago, request, cookies).await?;
         self.context = Some(context);
         Ok(step)
     }
 
-    pub async fn payload_sent(
+    async fn payload_sent(
         &mut self,
-        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+        tamago: &Tamago,
+        cookies: &HashMap<String, String>,
     ) -> Result<Step, Failure> {
-        let cookies = by_name(cookies);
-        if self.is_done(&cookies) {
-            return Ok(Step::Done);
-        }
         let request = SensorRequest {
             context: self.context.as_deref(),
             ..SensorRequest::default()
         };
-        let (step, context) = self.payload(request, &cookies).await?;
+        let (step, context) = self.payload(tamago, request, cookies).await?;
         self.context = Some(context);
         Ok(step)
     }
 
-    pub fn is_done(
-        &self,
-        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
-    ) -> bool {
+    fn is_done(&self, cookies: &HashMap<String, String>) -> bool {
         let VisitDone::CookieContains { name, text } = &self.rules.visit_done;
-        by_name(cookies)
-            .get(name)
-            .is_some_and(|value| value.contains(text))
+        cookies.get(name).is_some_and(|value| value.contains(text))
     }
 
     async fn payload(
         &self,
+        tamago: &Tamago,
         request: SensorRequest<'_>,
         cookies: &HashMap<String, String>,
     ) -> Result<(Step, String), Failure> {
@@ -136,7 +210,7 @@ impl Visit {
             ip: self.ip.as_deref(),
             ..request
         };
-        let answer = self.tamago.sensor(request).await?;
+        let answer = tamago.sensor(request).await?;
         let PayloadPost::Post {
             url: PayloadUrl::ScriptUrl,
             method,
@@ -153,9 +227,20 @@ impl Visit {
     }
 }
 
+fn script_url(page: &Page<'_>, rule: &ScriptUrl) -> Result<String, Failure> {
+    page.script_url(rule)
+        .ok_or_else(|| Failure::not_found_on_page("script_url"))
+}
+
 fn by_name(
     cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
 ) -> HashMap<String, String> {
+    in_order(cookies).into_iter().collect()
+}
+
+fn in_order(
+    cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+) -> Vec<(String, String)> {
     cookies
         .into_iter()
         .map(|(name, value)| (name.as_ref().to_owned(), value.as_ref().to_owned()))
@@ -174,11 +259,18 @@ impl fmt::Debug for Visit {
     }
 }
 
+impl fmt::Debug for ThenFetch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ThenFetch").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let step = match self {
             Self::FetchScript { .. } => "FetchScript",
             Self::SendPayload { .. } => "SendPayload",
+            Self::SetCookie { .. } => "SetCookie",
             Self::Done => return f.write_str("Done"),
         };
         f.debug_struct(step).finish_non_exhaustive()

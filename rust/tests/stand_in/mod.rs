@@ -11,6 +11,7 @@ use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
@@ -21,8 +22,10 @@ use tokio_rustls::rustls::crypto::aws_lc_rs;
 use tokio_rustls::rustls::pki_types::PrivatePkcs8KeyDer;
 
 const PAGE: &str = "<form><input type=\"color\"></form>\
-    <script type=\"application/made-up\" src=\"/made-up/script.js\"></script>";
-const RULES: &str = include_str!("../../../cases/sensor/rules/made-up.json");
+    <script type=\"application/made-up\" src=\"/made-up/script.js\"></script>\
+    <script type=\"application/made-up\" src=\"/made-up?made=one\"></script>";
+const SENSOR_RULES: &str = include_str!("../../../cases/sensor/rules/made-up.json");
+const UTMVC_RULES: &str = include_str!("../../../cases/utmvc/rules/made-up.json");
 
 static STAND_INS: AtomicUsize = AtomicUsize::new(0);
 
@@ -37,6 +40,7 @@ pub struct Seen {
     pub payloads_until_done: AtomicUsize,
     connections: Mutex<Vec<String>>,
     site_requests: Mutex<Vec<String>>,
+    pub site_cookies: Mutex<Vec<String>>,
     all_wait: Barrier,
 }
 
@@ -55,6 +59,7 @@ impl StandIn {
             payloads_until_done: AtomicUsize::new(2),
             connections: Mutex::default(),
             site_requests: Mutex::default(),
+            site_cookies: Mutex::default(),
             all_wait: Barrier::new(callers),
         });
         let sees = seen.clone();
@@ -159,6 +164,10 @@ async fn site_answers(
         header("content-type"),
         String::from_utf8_lossy(&body),
     );
+    let query = asked.uri.query().unwrap_or_default().to_owned();
+    let mut cookies = seen.site_cookies.lock().unwrap();
+    cookies.push(format!("{query} | {}", header("cookie")));
+    drop(cookies);
     let mut requests = seen.site_requests.lock().unwrap();
     requests.push(request);
     let payloads = requests.iter().filter(|r| r.starts_with("POST")).count();
@@ -168,12 +177,26 @@ async fn site_answers(
     } else {
         format!("made_up_abck=made-up-abck-{}; path=/", payloads + 1)
     };
-    let (cookie, answer) = match (asked.method.as_str(), asked.uri.path()) {
-        ("GET", "/") => ("made_up_bm_sz=made-up-bm-sz; path=/".to_owned(), PAGE),
-        ("GET", _) => (abck, "var madeUp = 1;"),
-        _ => (abck, ""),
+    let (cookies, answer) = match (asked.method.as_str(), asked.uri.path()) {
+        ("GET", "/") => (
+            vec![
+                "made_up_bm_sz=made-up-bm-sz; path=/".to_owned(),
+                "made_up_session_2=made-up-session-b; path=/".to_owned(),
+            ],
+            PAGE,
+        ),
+        ("GET", "/made-up") => (
+            vec!["made_up_session_1=made-up-session-a; path=/".to_owned()],
+            "var madeUpUtmvcScript = 1;",
+        ),
+        ("GET", "/made-up/resource") => (vec![], ""),
+        ("GET", _) => (vec![abck], "var madeUp = 1;"),
+        _ => (vec![abck], ""),
     };
-    let served = Response::builder().header("set-cookie", cookie);
+    let served = Response::builder();
+    let served = cookies
+        .iter()
+        .fold(served, |served, cookie| served.header("set-cookie", cookie));
     Ok(served.body(Full::from(answer)).unwrap())
 }
 
@@ -182,17 +205,32 @@ async fn tamago_answers(
     seen: &Seen,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     assert_eq!(request.headers()["x-api-key"], "made-up API key");
-    if request.uri().path() != "/v1/sensor" {
-        return Ok(Response::new(Full::from(RULES)));
+    let path = request.uri().path().to_owned();
+    if path.starts_with("/v1/page-parsing-rules") {
+        return Ok(Response::new(Full::from(rules().to_string())));
     }
     let body = request.into_body().collect().await.unwrap().to_bytes();
     let body = zstd::decode_all(&body[..]).unwrap();
-    let fields: HashMap<String, String> = serde_json::from_slice(&body).unwrap();
     seen.payloads_counted.fetch_add(1, Ordering::Relaxed);
+    if path == "/v1/utmvc" {
+        let fields: Value = serde_json::from_slice(&body).unwrap();
+        let payload = format!("made-up payload for {}", fields["session_ids"]);
+        return Ok(Response::new(Full::from(
+            json!({"payload": payload}).to_string(),
+        )));
+    }
+    let fields: HashMap<String, String> = serde_json::from_slice(&body).unwrap();
     seen.all_wait.wait().await;
-    let answer = serde_json::json!({
+    let answer = json!({
         "payload": format!("made-up payload for {}", fields["abck"]),
         "context": "made-up visit context",
     });
     Ok(Response::new(Full::from(answer.to_string())))
+}
+
+fn rules() -> Value {
+    let mut rules: Value = serde_json::from_str(SENSOR_RULES).unwrap();
+    let utmvc: Value = serde_json::from_str(UTMVC_RULES).unwrap();
+    rules["protections"]["utmvc"] = utmvc["protections"]["utmvc"].clone();
+    rules
 }

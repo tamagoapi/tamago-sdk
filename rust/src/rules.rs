@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use regex::Regex;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, de};
 use serde_json::Value;
 use tokio::sync::watch;
@@ -10,12 +11,16 @@ use tokio::time::Instant;
 use crate::Failure;
 
 const FORM_THIS_VERSION_KNOWS: u64 = 1;
-const KINDS_THIS_VERSION_KNOWS: [&str; 5] = [
+const KINDS_THIS_VERSION_KNOWS: [&str; 9] = [
     "script_src",
     "cookie",
     "cookie_contains",
     "page_inputs",
     "post",
+    "cookies_with_name_prefix",
+    "set_cookie",
+    "get",
+    "no_sign",
 ];
 
 pub(crate) struct HeldRules {
@@ -178,14 +183,109 @@ pub(crate) enum VisitDone {
     CookieContains { name: String, text: String },
 }
 
-impl SensorRules {
-    pub(crate) fn read(served: &Value, protection: &str) -> Result<Self, Failure> {
-        let rules = &served["protections"][protection];
-        if served["form"] != FORM_THIS_VERSION_KNOWS || !knows_every_kind(rules) {
-            return Err(Failure::UpdateTheSdk {});
-        }
-        Self::deserialize(rules).map_err(|_| Failure::UpdateTheSdk {})
+#[derive(Deserialize)]
+pub(crate) struct UtmvcRules {
+    pub(crate) script_url: ScriptUrl,
+    pub(crate) session_ids: SessionIds,
+    pub(crate) payload_cookie: PayloadCookie,
+    pub(crate) payload_request: Option<PayloadRequest>,
+    pub(crate) visit_done: UtmvcDone,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "find", rename_all = "snake_case")]
+pub(crate) enum SessionIds {
+    CookiesWithNamePrefix {
+        name_prefix: String,
+        order: CookieOrder,
+        at_least: usize,
+        at_most: usize,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CookieOrder {
+    CookieJar,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "find", rename_all = "snake_case")]
+pub(crate) enum PayloadCookie {
+    SetCookie {
+        name: String,
+        value: CookieValue,
+        host_of: HostOf,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "from", rename_all = "snake_case")]
+pub(crate) enum CookieValue {
+    Payload,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HostOf {
+    PageUrl,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "find", rename_all = "snake_case")]
+pub(crate) enum PayloadRequest {
+    Get {
+        after: After,
+        method: String,
+        url: RequestUrl,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "rule", rename_all = "snake_case")]
+pub(crate) enum After {
+    PayloadCookie,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RequestUrl {
+    pub(crate) resolve_against: ResolveAgainst,
+    pub(crate) path: String,
+    pub(crate) query: Vec<QueryPart>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct QueryPart {
+    pub(crate) name: String,
+    #[serde(flatten)]
+    pub(crate) value: QueryValue,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum QueryValue {
+    Value(String),
+    Make(Made),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Made {
+    JavascriptMathRandom,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "find", rename_all = "snake_case")]
+pub(crate) enum UtmvcDone {
+    NoSign,
+}
+
+pub(crate) fn read<R: DeserializeOwned>(served: &Value, protection: &str) -> Result<R, Failure> {
+    let rules = &served["protections"][protection];
+    if served["form"] != FORM_THIS_VERSION_KNOWS || !knows_every_kind(rules) {
+        return Err(Failure::UpdateTheSdk {});
     }
+    R::deserialize(rules).map_err(|_| Failure::UpdateTheSdk {})
 }
 
 fn knows_every_kind(rules: &Value) -> bool {

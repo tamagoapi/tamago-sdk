@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tamagoapi::{Failure, SensorRequest, Settings, Step, Tamago, Visit, VisitRequest};
+use tamagoapi::{
+    Failure, SensorRequest, Settings, Step, Tamago, UtmvcRequest, Visit, VisitRequest,
+};
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 
 type Problem = Box<dyn std::error::Error>;
@@ -58,6 +60,18 @@ async fn make_call(
             .sensor(sensor_request(with))
             .await
             .map(|answer| json!({"payload": answer.payload, "context": answer.context})),
+        "utmvc" => {
+            let session_ids: Vec<&str> = list(with, "session_ids")
+                .filter_map(Value::as_str)
+                .collect();
+            let request = UtmvcRequest {
+                user_agent: text(with, "user_agent"),
+                script: text(with, "script"),
+                session_ids: &session_ids,
+            };
+            let asked = tamago.utmvc(request).await;
+            asked.map(|answer| json!({"payload": answer.payload}))
+        }
         "preload" => tamago
             .preload(
                 text(with, "protection"),
@@ -125,9 +139,15 @@ fn visit_request(with: &Value) -> VisitRequest<'_> {
     }
 }
 
-fn cookies(with: &Value) -> impl Iterator<Item = (&String, &str)> {
-    let cookies = with["cookies"].as_object().into_iter().flatten();
-    cookies.map(|(name, value)| (name, value.as_str().unwrap_or_default()))
+fn cookies(with: &Value) -> impl Iterator<Item = (&str, &str)> {
+    let by_name = with["cookies"].as_object().into_iter().flatten();
+    by_name
+        .map(|(name, value)| (name.as_str(), value.as_str().unwrap_or_default()))
+        .chain(list(with, "cookies").map(|cookie| (text(cookie, "name"), text(cookie, "value"))))
+}
+
+fn list<'a>(with: &'a Value, name: &str) -> impl Iterator<Item = &'a Value> {
+    with[name].as_array().into_iter().flatten()
 }
 
 fn told(step: &Step) -> Value {
@@ -146,6 +166,18 @@ fn told(step: &Step) -> Value {
             "content_type": content_type,
             "body": body,
         }),
+        Step::SetCookie {
+            name,
+            value,
+            then_fetch,
+            ..
+        } => {
+            let mut told = json!({"step": "set_cookie", "name": name, "value": value});
+            if let Some(next) = then_fetch {
+                told["then_fetch"] = json!({"url": next.url, "method": next.method});
+            }
+            told
+        }
         Step::Done => json!({"step": "done"}),
         _ => json!({"step": "one this program does not know"}),
     }

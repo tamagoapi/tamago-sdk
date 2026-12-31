@@ -9,11 +9,12 @@ use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto;
 use serde_json::{Value, json};
-use tamagoapi::{Failure, Settings, Step, Tamago, Visit, VisitRequest};
+use tamagoapi::{Failure, Settings, Step, Tamago, UtmvcRequest, Visit, VisitRequest};
 use tokio::net::TcpListener;
 use tokio::time::{sleep, timeout};
 
 const RULES: &str = include_str!("../../cases/sensor/rules/made-up.json");
+const UTMVC_RULES: &str = include_str!("../../cases/utmvc/rules/made-up.json");
 const FIVE_MINUTES: Duration = Duration::from_secs(300);
 const TIME_LIMIT: Duration = Duration::from_secs(5);
 const SOON: Duration = Duration::from_millis(100);
@@ -46,7 +47,7 @@ struct ScriptedTamago {
 struct Asked {
     rules: VecDeque<Rules>,
     for_the_rules: usize,
-    with_page_inputs: Option<Value>,
+    with: Value,
     for_a_payload: usize,
 }
 
@@ -58,7 +59,7 @@ impl ScriptedTamago {
             asked: Arc::new(Mutex::new(Asked {
                 rules: rules.into_iter().collect(),
                 for_the_rules: 0,
-                with_page_inputs: None,
+                with: Value::Null,
                 for_a_payload: 0,
             })),
         };
@@ -94,7 +95,7 @@ impl ScriptedTamago {
                 let asked: Value =
                     serde_json::from_slice(&zstd::decode_all(&asked[..]).unwrap()).unwrap();
                 let mut so_far = self.asked.lock().unwrap();
-                so_far.with_page_inputs = asked.get("page_inputs").cloned();
+                so_far.with = asked;
                 so_far.for_a_payload += 1;
                 drop(so_far);
                 (
@@ -146,7 +147,14 @@ fn made_up_rules() -> Value {
 }
 
 fn rules_with(place: &str, value: Value) -> Value {
-    let mut rules = made_up_rules();
+    changed(made_up_rules(), place, value)
+}
+
+fn utmvc_rules() -> Value {
+    serde_json::from_str(UTMVC_RULES).unwrap()
+}
+
+fn changed(mut rules: Value, place: &str, value: Value) -> Value {
     *rules.pointer_mut(place).unwrap() = value;
     rules
 }
@@ -394,7 +402,7 @@ async fn page_inputs_read_from(page: &str) -> Value {
     }
     first_payload(&mut visit).await;
     let asked = tamago.asked.lock().unwrap();
-    asked.with_page_inputs.clone().unwrap()
+    asked.with["page_inputs"].clone()
 }
 
 async fn start_visit_does_not_hold_the_caller(page: &str) {
@@ -455,4 +463,147 @@ async fn the_script_and_the_inputs_are_found_after_many_elements() {
         let page = [before, &repeated.repeat(2_000), after, SCRIPT_AND_INPUTS].concat();
         assert_eq!(page_inputs_read_from(&page).await, expected, "{repeated}");
     }
+}
+
+const UTMVC_VISIT: VisitRequest<'static> = VisitRequest {
+    protection: "utmvc",
+    page_url: "https://www.example.com/made-up-page?made=up#part",
+    page: "<script type=\"application/made-up\" src=\"/made-up?made=secret\"></script>",
+    user_agent: "made-up user agent",
+    ip: None,
+};
+
+fn session_cookies(number: usize) -> Vec<(String, String)> {
+    let cookie = |n| {
+        (
+            format!("made_up_session_{n}"),
+            format!("secret-session-{n}"),
+        )
+    };
+    (0..number).map(cookie).collect()
+}
+
+async fn utmvc_visit(rules: Value) -> (ScriptedTamago, Visit) {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(rules)]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let (visit, _) = caller.start_visit(UTMVC_VISIT).await.unwrap();
+    (tamago, visit)
+}
+
+#[tokio::test]
+async fn a_utmvc_payload_needs_no_rules() {
+    let tamago = ScriptedTamago::with_rules([Rules::Refused]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let request = UtmvcRequest {
+        user_agent: "made-up user agent",
+        script: "made-up script",
+        session_ids: &["made-up-session"],
+    };
+    let answer = caller.utmvc(request).await.unwrap();
+    assert_eq!(answer.payload, "secret-payload");
+    assert_eq!(
+        tamago.asked.lock().unwrap().with,
+        json!({
+            "user_agent": "made-up user agent",
+            "script": "made-up script",
+            "session_ids": ["made-up-session"],
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_utmvc_visit_takes_as_many_cookies_as_the_rules_allow() {
+    let (tamago, mut visit) = utmvc_visit(utmvc_rules()).await;
+    for (number, is_taken) in [(1, false), (2, true), (5, true), (6, false)] {
+        let cookies = session_cookies(number);
+        let cookies = cookies.iter().map(|(name, value)| (name, value));
+        let step = visit.script_fetched("made-up script", cookies).await;
+        assert_eq!(step.is_ok(), is_taken, "{number}: {step:?}");
+    }
+    assert_eq!(tamago.asked.lock().unwrap().for_a_payload, 2);
+}
+
+#[tokio::test]
+async fn a_utmvc_visit_ends_with_its_cookie() {
+    let (tamago, mut visit) = utmvc_visit(utmvc_rules()).await;
+    let cookies = session_cookies(2);
+    let held = || cookies.iter().map(|(name, value)| (name, value));
+    visit
+        .script_fetched("made-up script", held())
+        .await
+        .unwrap();
+    assert!(visit.is_done(held()));
+    assert_eq!(visit.payload_sent(held()).await.unwrap(), Step::Done);
+    assert_eq!(tamago.asked.lock().unwrap().for_a_payload, 1);
+}
+
+#[tokio::test]
+async fn rules_without_a_request_after_the_cookie_give_no_then_fetch() {
+    let mut rules = utmvc_rules();
+    let utmvc = rules["protections"]["utmvc"].as_object_mut().unwrap();
+    utmvc.remove("payload_request").unwrap();
+    let (_tamago, mut visit) = utmvc_visit(rules).await;
+    let cookies = session_cookies(2);
+    let held = cookies.iter().map(|(name, value)| (name, value));
+    match visit.script_fetched("made-up script", held).await.unwrap() {
+        Step::SetCookie {
+            name, then_fetch, ..
+        } => {
+            assert_eq!(name, "made_up_payload");
+            assert_eq!(then_fetch, None);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn utmvc_rules_this_version_cannot_read_say_to_update_it() {
+    for (place, value) in [
+        ("/session_ids/order", json!("by_name")),
+        ("/session_ids/at_most", json!("five")),
+        ("/payload_cookie/value/from", json!("script")),
+        ("/payload_cookie/host_of", json!("script_url")),
+        ("/payload_request/after/rule", json!("script_url")),
+        ("/payload_request/url/resolve_against", json!("script_url")),
+        (
+            "/payload_request/url/query/1",
+            json!({"name": "chance", "make": "another_number"}),
+        ),
+        ("/payload_request/url/query/1", json!({"name": "chance"})),
+        (
+            "/visit_done",
+            json!({"find": "cookie_contains", "name": "a", "text": "b"}),
+        ),
+    ] {
+        let rules = changed(utmvc_rules(), &format!("/protections/utmvc{place}"), value);
+        let tamago = ScriptedTamago::with_rules([Rules::Served(rules)]).await;
+        let caller = tamago.called_every(FIVE_MINUTES);
+        let failure = caller.start_visit(UTMVC_VISIT).await.unwrap_err();
+        assert!(
+            matches!(failure, Failure::UpdateTheSdk { .. }),
+            "{place}: {failure:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn printing_a_utmvc_visit_shows_no_page_cookie_script_or_payload() {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(utmvc_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let (mut visit, fetch) = caller.start_visit(UTMVC_VISIT).await.unwrap();
+    let cookies = session_cookies(2);
+    let held = cookies.iter().map(|(name, value)| (name, value));
+    let missing = visit.script_fetched("secret-script", held.clone().skip(1));
+    let missing = missing.await.unwrap_err();
+    let set = visit.script_fetched("secret-script", held).await.unwrap();
+    let Step::SetCookie { then_fetch, .. } = &set else {
+        panic!("{set:?}")
+    };
+    let answer = caller.utmvc(UtmvcRequest::default()).await.unwrap();
+    let prints = format!(
+        "{visit:?} {visit:#?} {fetch:?} {fetch:#?} {set:?} {set:#?} {then_fetch:?} {missing} {missing:?} {answer:?}"
+    );
+    assert!(prints.contains("SetCookie"), "{prints}");
+    assert!(!prints.contains("secret"), "{prints}");
+    assert!(!prints.contains("chance"), "{prints}");
 }

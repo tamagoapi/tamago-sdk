@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use reqwest::Method;
-use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::task::AbortHandle;
@@ -14,7 +14,9 @@ use tokio::time::{Instant, sleep, timeout_at};
 use crate::connection::{Connection, RULES};
 use crate::rules::ServedRules;
 use crate::sensor::script_hash;
-use crate::{Failure, SensorAnswer, SensorRequest, Step, Visit, VisitRequest};
+use crate::{
+    Failure, SensorAnswer, SensorRequest, Step, UtmvcAnswer, UtmvcRequest, Visit, VisitRequest,
+};
 
 const WAIT_WHEN_BUSY_NAMES_NO_TIME: Duration = Duration::from_secs(1);
 const BETWEEN_TWO_ASKS_FOR_THE_RULES: Duration = Duration::from_secs(5 * 60);
@@ -128,6 +130,10 @@ impl Tamago {
         .await
     }
 
+    pub async fn utmvc(&self, request: UtmvcRequest<'_>) -> Result<UtmvcAnswer, Failure> {
+        self.post("/v1/utmvc", request, None).await
+    }
+
     pub async fn preload(
         &self,
         protection: &str,
@@ -177,7 +183,7 @@ impl Tamago {
     async fn post<A: DeserializeOwned>(
         &self,
         path: &str,
-        fields: Fields<'_>,
+        fields: impl Serialize,
         with_the_whole_script: Option<Fields<'_>>,
     ) -> Result<A, Failure> {
         let first = squeezed(&fields)?;
@@ -246,7 +252,7 @@ impl Drop for Background {
     }
 }
 
-fn squeezed(fields: &Fields<'_>) -> Result<Vec<u8>, Failure> {
+fn squeezed(fields: &impl Serialize) -> Result<Vec<u8>, Failure> {
     let text = serde_json::to_vec(fields).map_err(Failure::no_answer)?;
     zstd::bulk::compress(&text, zstd::DEFAULT_COMPRESSION_LEVEL).map_err(Failure::no_answer)
 }

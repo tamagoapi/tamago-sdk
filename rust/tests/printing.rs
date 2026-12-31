@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use tamagoapi::{Failure, SensorRequest, Settings, Tamago};
+use tamagoapi::{Failure, SensorRequest, Settings, Tamago, UtmvcRequest};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -18,6 +18,12 @@ const REQUEST: SensorRequest<'static> = SensorRequest {
     page_inputs: None,
     page_inputs_later: None,
     context: None,
+};
+
+const UTMVC_REQUEST: UtmvcRequest<'static> = UtmvcRequest {
+    user_agent: "made-up user agent",
+    script: "secret-script",
+    session_ids: &["secret-session"],
 };
 
 async fn asked(status: u16, body: &'static str) -> (Tamago, Failure) {
@@ -59,7 +65,9 @@ fn printed(failure: &Failure) -> String {
 
 #[tokio::test]
 async fn printing_shows_no_api_key_cookie_or_script() {
-    let mut prints = vec![format!("{REQUEST:?} {REQUEST:#?}")];
+    let mut prints = vec![format!(
+        "{REQUEST:?} {REQUEST:#?} {UTMVC_REQUEST:?} {UTMVC_REQUEST:#?}"
+    )];
     for code in [
         "api_key_refused",
         "out_of_requests",
