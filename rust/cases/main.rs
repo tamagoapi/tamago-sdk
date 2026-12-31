@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tamagoapi::{
-    Failure, SensorRequest, Settings, Step, Tamago, UtmvcRequest, Visit, VisitRequest,
+    Failure, Reese84Request, SensorRequest, Settings, SiteAnswer, Step, Tamago, UtmvcRequest,
+    Visit, VisitRequest,
 };
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 
@@ -72,6 +73,17 @@ async fn make_call(
             let asked = tamago.utmvc(request).await;
             asked.map(|answer| json!({"payload": answer.payload}))
         }
+        "reese84" => {
+            let request = Reese84Request {
+                page_url: text(with, "page_url"),
+                user_agent: text(with, "user_agent"),
+                script_url: text(with, "script_url"),
+                script: with["script"].as_str(),
+                script_hash: with["script_hash"].as_str(),
+            };
+            let asked = tamago.reese84(request).await;
+            asked.map(|answer| json!({"payload": answer.payload}))
+        }
         "preload" => tamago
             .preload(
                 text(with, "protection"),
@@ -98,12 +110,14 @@ async fn make_call(
             .script_fetched(text(with, "script"), cookies(with))
             .await
             .map(|step| told(&step)),
-        "payload_sent" => visit
-            .as_mut()
-            .ok_or(NO_VISIT)?
-            .payload_sent(cookies(with))
-            .await
-            .map(|step| told(&step)),
+        "payload_sent" => {
+            let visit = visit.as_mut().ok_or(NO_VISIT)?;
+            let sent = match with["answer"].as_str() {
+                Some(answer) => visit.payload_sent(SiteAnswer(answer)).await,
+                None => visit.payload_sent(cookies(with)).await,
+            };
+            sent.map(|step| told(&step))
+        }
         _ => return Err(format!("the Rust SDK has no call {calls} yet").into()),
     };
     result.or_else(|failure| handed_back(&failure))
@@ -170,11 +184,19 @@ fn told(step: &Step) -> Value {
             name,
             value,
             then_fetch,
+            domain,
+            renew_in_seconds,
             ..
         } => {
             let mut told = json!({"step": "set_cookie", "name": name, "value": value});
             if let Some(next) = then_fetch {
                 told["then_fetch"] = json!({"url": next.url, "method": next.method});
+            }
+            if let Some(domain) = domain {
+                told["domain"] = json!(domain);
+            }
+            if let Some(seconds) = renew_in_seconds {
+                told["renew_in_seconds"] = json!(seconds);
             }
             told
         }

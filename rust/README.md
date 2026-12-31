@@ -7,8 +7,8 @@ last step, or get one payload with one call.
 cargo add tamagoapi
 ```
 
-The code in this folder covers sensor and utmvc. The published version may be
-older: 0.1.1 covers sensor only. The other protections follow in later versions.
+The code in this folder covers sensor, utmvc and reese84. The published version
+may be older: 0.1.1 covers sensor only. SBSD follows in a later version.
 Tested on Rust 1.101.0, the newest stable version, and used with `tokio`.
 The examples also need `cargo add tokio --features macros,rt-multi-thread`, and
 the first one `cargo add reqwest`.
@@ -16,7 +16,7 @@ the first one `cargo add reqwest`.
 ## Walk a visit
 
 You fetch the page and hand it over. Each `Step` then says what to do next,
-until `Done`, or for utmvc until `SetCookie`. You make every request to the site yourself, with the HTTP client
+until `Done`, or for utmvc and reese84 until `SetCookie`. You make every request to the site yourself, with the HTTP client
 you like, and hand over the cookies you hold. The SDK reads the page and talks
 only to Tamago.
 
@@ -201,6 +201,136 @@ fn set_cookie(cookies: &mut Cookies, name: &str, value: &str) {
 - Each script uses one of your requests. A later page with a utmvc script is a visit
   of its own.
 
+## Walk a reese84 visit
+
+A reese84 visit takes one payload, and the site answers it with a cookie that
+runs out. This is
+[an example the tests run](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/rust/walk_a_reese84_visit.rs).
+It preloads the script, walks a visit and renews the cookie once. It reads your
+API key from `TAMAGO_API_KEY`, and also needs `cargo add tokio --features time`.
+
+```rust,no_run
+use std::collections::HashMap;
+use std::time::Duration;
+
+use reqwest::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
+use reqwest::{Client, RequestBuilder};
+use tamagoapi::{SiteAnswer, Step, Tamago, VisitRequest};
+use tokio::time::sleep;
+
+type Problem = Box<dyn std::error::Error>;
+type Cookies = HashMap<String, String>;
+
+const PAGE_URL: &str = "https://www.example.com/";
+const USER_AGENT: &str = "the user agent you send to the site";
+
+#[tokio::main]
+async fn main() -> Result<(), Problem> {
+    let tamago = Tamago::new(std::env::var("TAMAGO_API_KEY")?);
+    let site = Client::builder().user_agent(USER_AGENT).build()?;
+    let mut cookies = Cookies::new();
+
+    preload_the_script(&tamago, &site, &mut cookies).await?;
+    let seconds = walk_a_visit(&tamago, &site, &mut cookies).await?;
+    println!("The cookie is set. Its renewal is due in {seconds} s.");
+
+    sleep(Duration::from_secs(seconds)).await;
+    walk_a_visit(&tamago, &site, &mut cookies).await?;
+    println!("The cookie is renewed.");
+    Ok(())
+}
+
+fn visit_to(page: &str) -> VisitRequest<'_> {
+    VisitRequest {
+        protection: "reese84",
+        page_url: PAGE_URL,
+        page,
+        user_agent: USER_AGENT,
+        ..VisitRequest::default()
+    }
+}
+
+async fn preload_the_script(
+    tamago: &Tamago,
+    site: &Client,
+    cookies: &mut Cookies,
+) -> Result<(), Problem> {
+    let page = ask_the_site(site.get(PAGE_URL), cookies).await?;
+    let (_, step) = tamago.start_visit(visit_to(&page)).await?;
+    if let Step::FetchScript { url, .. } = step {
+        let script = ask_the_site(site.get(url), cookies).await?;
+        tamago.preload("reese84", PAGE_URL, &script).await?;
+    }
+    Ok(())
+}
+
+async fn walk_a_visit(
+    tamago: &Tamago,
+    site: &Client,
+    cookies: &mut Cookies,
+) -> Result<u64, Problem> {
+    let page = ask_the_site(site.get(PAGE_URL), cookies).await?;
+    let (mut visit, mut step) = tamago.start_visit(visit_to(&page)).await?;
+    loop {
+        step = match step {
+            Step::FetchScript { url, .. } => {
+                let script = ask_the_site(site.get(url), cookies).await?;
+                visit.script_fetched(&script, &*cookies).await?
+            }
+            Step::SendPayload {
+                url,
+                method,
+                content_type,
+                body,
+                ..
+            } => {
+                let mut request = site.request(method.parse()?, url).body(body);
+                if !content_type.is_empty() {
+                    request = request.header(CONTENT_TYPE, content_type);
+                }
+                let answer = ask_the_site(request, cookies).await?;
+                visit.payload_sent(SiteAnswer(&answer)).await?
+            }
+            Step::SetCookie {
+                name,
+                value,
+                renew_in_seconds,
+                ..
+            } => {
+                cookies.insert(name, value);
+                return Ok(renew_in_seconds.ok_or("The site named no time to renew.")?);
+            }
+            _ => return Err("This caller does not know the step.".into()),
+        };
+    }
+}
+
+async fn ask_the_site(request: RequestBuilder, cookies: &mut Cookies) -> Result<String, Problem> {
+    let sent: Vec<String> = cookies.iter().map(|(n, v)| format!("{n}={v}")).collect();
+    let answer = request.header(COOKIE, sent.join("; ")).send().await?;
+    for cookie in answer.headers().get_all(SET_COOKIE) {
+        let cookie = cookie.to_str()?.split(';').next().unwrap_or_default();
+        if let Some((name, value)) = cookie.split_once('=') {
+            cookies.insert(name.trim().to_owned(), value.trim().to_owned());
+        }
+    }
+    Ok(answer.error_for_status()?.text().await?)
+}
+```
+
+- `payload_sent` takes the body of the site's answer here, as a `SiteAnswer`, and
+  not your cookies. When it holds no cookie, you get `NotFoundOnPage` for
+  `token_cookie`, and the SDK asks for no other payload.
+- The site takes the payload without a content type, so `content_type` is empty.
+- `SetCookie` is the visit's last step. Set the cookie for all of `domain`, in
+  place of the old one. `domain` and `renew_in_seconds` are `None` when the
+  site's answer leaves them out.
+- Renewing is up to you: walk the same visit again before the cookie runs out.
+  That uses one of your requests. The SDK renews nothing by itself.
+- Tamago has to read a script version it does not know yet, and that can take
+  many seconds. Preload a new script, and no visit waits for that. Preloading uses
+  none of your requests.
+
 ## Get a payload
 
 For a caller that reads the site's pages itself.
@@ -244,14 +374,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 For utmvc, call `utmvc` with a `UtmvcRequest`: `user_agent`, `script` and
 `session_ids`, the values of the site's session cookies in the order you hold them.
 
+For reese84, call `reese84` with a `Reese84Request`: `page_url`, `user_agent`,
+`script_url` and `script`.
+
 ## What it does for you
 
 - Make one `Tamago` and keep it: it opens one connection and uses it for every
   call. A clone shares that connection.
-- For sensor it sends the script hash first, and the whole script only when Tamago
+- For sensor and reese84 it sends the script hash first, and the whole script only when Tamago
   asks. For utmvc it always sends the whole script.
-- On `busy` it waits and asks again, within your time limit of 30 seconds.
-  `Tamago::with_settings` takes another limit or address.
+- On `busy` it waits and asks again, within your time limit. When you set none, a
+  call has 30 seconds, and getting a reese84 payload or preloading its script has
+  60. `Tamago::with_settings` takes another limit, for every call, or another
+  address.
 - It asks Tamago for the page-parsing rules when you make `Tamago`, and every
   five minutes after that until you drop the last clone. The next visit uses the
   new rules, with no restart. No call waits for newer ones.
@@ -267,10 +402,10 @@ Keep a `_` arm in your `match`, because a later version can add a kind. For
 `NoAnswer`, `source` says why no answer came. An answer that is not Tamago's,
 such as an error page of a server in between, is `NoAnswer` too.
 
-`NotFoundOnPage` names in `missing` the rule that finds nothing on the page or
-in your cookies. `UpdateTheSdk` means that this version cannot read the rules
-for the protection you asked for. `sensor`, `utmvc`, `preload` and `usage` go on
-working.
+`NotFoundOnPage` names in `missing` the rule that finds nothing on the page, in
+your cookies or in the site's answer. `UpdateTheSdk` means that this version cannot read the rules
+for the protection you asked for. `sensor`, `utmvc`, `reese84`, `preload` and
+`usage` go on working.
 
 Printing a `Tamago`, a visit, a step, a request, an answer or a failure shows
 no API key, cookie, page or script.

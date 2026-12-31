@@ -23,9 +23,13 @@ use tokio_rustls::rustls::pki_types::PrivatePkcs8KeyDer;
 
 const PAGE: &str = "<form><input type=\"color\"></form>\
     <script type=\"application/made-up\" src=\"/made-up/script.js\"></script>\
-    <script type=\"application/made-up\" src=\"/made-up?made=one\"></script>";
+    <script type=\"application/made-up\" src=\"/made-up?made=one\"></script>\
+    <script>madeUpAddress = '/made-up/one?made=up'</script>";
+const REESE84_ANSWER: &str =
+    r#"{"made_up_value":"made-up-token","made_up_domain":"example.com","made_up_seconds":1}"#;
 const SENSOR_RULES: &str = include_str!("../../../cases/sensor/rules/made-up.json");
 const UTMVC_RULES: &str = include_str!("../../../cases/utmvc/rules/made-up.json");
+const REESE84_RULES: &str = include_str!("../../../cases/reese84/rules/made-up.json");
 
 static STAND_INS: AtomicUsize = AtomicUsize::new(0);
 
@@ -36,6 +40,7 @@ pub struct StandIn {
 }
 
 pub struct Seen {
+    pub preloads: AtomicUsize,
     pub payloads_counted: AtomicUsize,
     pub payloads_until_done: AtomicUsize,
     connections: Mutex<Vec<String>>,
@@ -55,6 +60,7 @@ impl StandIn {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = "http://".to_owned() + &listener.local_addr().unwrap().to_string();
         let seen = Arc::new(Seen {
+            preloads: AtomicUsize::new(0),
             payloads_counted: AtomicUsize::new(0),
             payloads_until_done: AtomicUsize::new(2),
             connections: Mutex::default(),
@@ -190,6 +196,8 @@ async fn site_answers(
             "var madeUpUtmvcScript = 1;",
         ),
         ("GET", "/made-up/resource") => (vec![], ""),
+        ("GET", "/made-up/one") => (vec![], "var madeUpReese84Script = 1;"),
+        ("POST", "/made-up/one") => (vec![], REESE84_ANSWER),
         ("GET", _) => (vec![abck], "var madeUp = 1;"),
         _ => (vec![abck], ""),
     };
@@ -211,7 +219,15 @@ async fn tamago_answers(
     }
     let body = request.into_body().collect().await.unwrap().to_bytes();
     let body = zstd::decode_all(&body[..]).unwrap();
-    seen.payloads_counted.fetch_add(1, Ordering::Relaxed);
+    if path == "/v1/preload" {
+        seen.preloads.fetch_add(1, Ordering::Relaxed);
+        return Ok(Response::new(Full::from(r#"{"ready":true}"#)));
+    }
+    let counted = seen.payloads_counted.fetch_add(1, Ordering::Relaxed) + 1;
+    if path == "/v1/reese84" {
+        let payload = json!({"payload": format!("made-up payload {counted}")});
+        return Ok(Response::new(Full::from(payload.to_string())));
+    }
     if path == "/v1/utmvc" {
         let fields: Value = serde_json::from_slice(&body).unwrap();
         let payload = format!("made-up payload for {}", fields["session_ids"]);
@@ -230,7 +246,9 @@ async fn tamago_answers(
 
 fn rules() -> Value {
     let mut rules: Value = serde_json::from_str(SENSOR_RULES).unwrap();
-    let utmvc: Value = serde_json::from_str(UTMVC_RULES).unwrap();
-    rules["protections"]["utmvc"] = utmvc["protections"]["utmvc"].clone();
+    for (protection, served) in [("utmvc", UTMVC_RULES), ("reese84", REESE84_RULES)] {
+        let served: Value = serde_json::from_str(served).unwrap();
+        rules["protections"][protection] = served["protections"][protection].clone();
+    }
     rules
 }

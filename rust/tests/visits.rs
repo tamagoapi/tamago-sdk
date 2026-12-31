@@ -1,3 +1,6 @@
+#[path = "visits/reese84.rs"]
+mod reese84;
+
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -49,6 +52,7 @@ struct Asked {
     for_the_rules: usize,
     with: Value,
     for_a_payload: usize,
+    busy_seconds: VecDeque<u64>,
 }
 
 impl ScriptedTamago {
@@ -61,6 +65,7 @@ impl ScriptedTamago {
                 for_the_rules: 0,
                 with: Value::Null,
                 for_a_payload: 0,
+                busy_seconds: VecDeque::new(),
             })),
         };
         let answering = tamago.clone();
@@ -97,7 +102,16 @@ impl ScriptedTamago {
                 let mut so_far = self.asked.lock().unwrap();
                 so_far.with = asked;
                 so_far.for_a_payload += 1;
+                let busy = so_far.busy_seconds.pop_front();
                 drop(so_far);
+                if let Some(seconds) = busy {
+                    let answer = json!({"error": {"code": "busy", "message": "Made-up."}});
+                    let answer = Response::builder()
+                        .status(503)
+                        .header("retry-after", seconds)
+                        .body(Full::from(answer.to_string()));
+                    return Ok(answer.unwrap());
+                }
                 (
                     200,
                     json!({"payload": "secret-payload", "context": "secret-context"}),
@@ -368,7 +382,7 @@ async fn a_failure_of_a_rule_names_it() {
         .unwrap_err();
     assert_eq!(
         failure.to_string(),
-        "The page-parsing rule script_url finds nothing on the page or in the cookies."
+        "The page-parsing rule script_url finds nothing on the page, in the cookies or in the site's answer."
     );
 }
 

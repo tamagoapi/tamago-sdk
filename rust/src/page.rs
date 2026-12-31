@@ -9,7 +9,7 @@ use html5ever::tokenizer::{
 use html5ever::tree_builder::{Tracer, TreeBuilder, TreeBuilderOpts, TreeSink};
 use reqwest::Url;
 use scraper::node::Element;
-use scraper::{Html, HtmlTreeSink, Node};
+use scraper::{ElementRef, Html, HtmlTreeSink, Node};
 
 use crate::rules::{
     CharacterCodeUnits, InputLists, OtherTypes, PageInputs, ResolveAgainst, ScriptUrl, Take,
@@ -33,49 +33,73 @@ impl<'a> Page<'a> {
         }
     }
 
-    fn elements(&self, name: &str) -> impl Iterator<Item = &Element> {
+    fn elements(&self, name: &str) -> impl Iterator<Item = ElementRef<'_>> {
         self.html
             .tree
             .root()
             .descendants()
-            .filter_map(move |node| match node.value() {
-                Node::Element(element) if element.name() == name => Some((node, element)),
-                _ => None,
-            })
-            .filter(move |(node, _)| {
+            .filter_map(ElementRef::wrap)
+            .filter(move |element| element.value().name() == name)
+            .filter(move |element| {
                 name != "input"
-                    || !node.ancestors().any(|ancestor| match ancestor.value() {
+                    || !element.ancestors().any(|ancestor| match ancestor.value() {
                         Node::Element(element) => {
                             matches!(element.name(), "template" | "noscript")
                         }
                         _ => false,
                     })
             })
-            .map(|(_, element)| element)
     }
 
     pub(crate) fn script_url(&self, rule: &ScriptUrl) -> Option<String> {
-        let ScriptUrl::ScriptSrc {
-            r#type,
-            src_matches,
-            take: Take::Last,
-            resolve_against: ResolveAgainst::PageUrl,
-        } = rule;
-        let src = self
-            .elements("script")
-            .filter(|script| script.attr("type") == Some(r#type))
-            .filter_map(|script| script.attr("src"))
-            .filter(|src| src_matches.is_match(src))
-            .last()?;
+        let scripts = self.elements("script");
+        let found = match rule {
+            ScriptUrl::FirstOf { alternatives } => {
+                return alternatives.iter().find_map(|rule| self.script_url(rule));
+            }
+            ScriptUrl::ScriptSrc {
+                r#type,
+                src_matches,
+                take: Take::Last,
+                resolve_against: ResolveAgainst::PageUrl,
+            } => scripts
+                .filter(|script| script.attr("type") == Some(r#type))
+                .filter_map(|script| script.attr("src"))
+                .filter(|src| src_matches.is_match(src))
+                .last()
+                .map(str::to_owned),
+            ScriptUrl::ScriptTextBetween {
+                before,
+                after,
+                value_matches,
+                take: Take::Last,
+                resolve_against: ResolveAgainst::PageUrl,
+            } => scripts
+                .filter(|script| script.attr("src").is_none())
+                .flat_map(|script| texts_between(&script.text().collect::<String>(), before, after))
+                .filter(|text| value_matches.is_match(text))
+                .last(),
+            ScriptUrl::ScriptSrcWithoutType {
+                src_matches,
+                src_length,
+                take: Take::Last,
+                resolve_against: ResolveAgainst::PageUrl,
+            } => scripts
+                .filter(|script| script.attr("type").is_none())
+                .filter_map(|script| script.attr("src"))
+                .filter(|src| src.chars().count() == *src_length && src_matches.is_match(src))
+                .last()
+                .map(str::to_owned),
+        };
         let page_url = Url::parse(self.url).ok()?;
-        Some(page_url.join(src).ok()?.into())
+        Some(page_url.join(&found?).ok()?.into())
     }
 
     pub(crate) fn input_lists(&self, rule: &PageInputs) -> (String, String) {
         let PageInputs::PageInputs(rule) = rule;
         let now: String = self
             .elements("input")
-            .filter_map(|input| entry(input, rule))
+            .filter_map(|input| entry(input.value(), rule))
             .collect();
         let added: String = rule
             .later_additions
@@ -86,6 +110,19 @@ impl<'a> Page<'a> {
         let later = added + &now;
         (now, later)
     }
+}
+
+fn texts_between(text: &str, before: &str, after: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some((_, starts_here)) = rest.split_once(before) {
+        let Some(length) = starts_here.find(after) else {
+            break;
+        };
+        found.push(starts_here[..length].to_owned());
+        rest = &starts_here[length..];
+    }
+    found
 }
 
 fn parse_page(page: &str) -> Html {
