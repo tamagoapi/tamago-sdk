@@ -76,6 +76,9 @@ await tamago.close();
 console.log(`The visit is done after ${payloads} payloads.`);
 ```
 
+- Sensor needs `ip`, also from JavaScript: without it Tamago answers
+  `bad_request`. It is the public address the site sees you at, the proxy's when
+  you use one. The one here is made up: make yours a setting of your program.
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
 - `cookies` is a plain object with the value of each cookie under its name.
@@ -89,7 +92,8 @@ console.log(`The visit is done after ${payloads} payloads.`);
 ## Get one payload
 
 For a caller that reads the site's pages itself. This is
-[payload.mts](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/typescript/payload.mts):
+[payload.mts](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/typescript/payload.mts).
+`ip` is needed here too: the public address the site sees you at.
 
 ```ts
 import { Busy, Failure, Tamago } from "tamagoapi";

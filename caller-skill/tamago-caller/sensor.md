@@ -12,7 +12,7 @@ What a caller of the protection `sensor` needs beside [SKILL.md](SKILL.md) and [
 | `user_agent` | The user agent the caller sends to the site, the same one for the whole visit. Tamago takes only those it has a device fingerprint for, today `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36` |
 | `abck` | The value of the cookie that the rule `abck` names |
 | `bm_sz` | The value of the cookie that the rule `bm_sz` names |
-| `ip` | The internet address the site sees the caller at: the proxy's, when it uses one |
+| `ip` | The public IPv4 or IPv6 address the site sees the caller at: the one the proxy goes out from, when the caller uses a proxy. Nothing on the page holds it, so make it a setting of the program and ask the customer for the value |
 | `script_url` | The script's address, from the rule `script_url` |
 | `script_hash` | The sha256 of the script exactly as the site served it, as 64 lowercase hex characters |
 | `script` | The whole script. Send either this or `script_hash` |
@@ -29,6 +29,8 @@ What a caller of the protection `sensor` needs beside [SKILL.md](SKILL.md) and [
 | `bm_sz` | The cookie's value now |
 | `ip` | As above |
 | `context` | The `context` of the answer before |
+
+**Every field in these two tables is needed,** in the SDK too, even where a language lets you leave one out. Of `script_hash` and `script`, send one. With neither input list, Tamago answers `page_not_profiled` for a page it does not know. Without any other field, such as `ip`, it answers `bad_request`.
 
 ### `POST /v1/sensor`, answer
 

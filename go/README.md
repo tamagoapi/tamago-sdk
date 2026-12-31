@@ -122,6 +122,10 @@ func askTheSite(ctx context.Context, site *http.Client, method, address, content
 }
 ```
 
+- Sensor needs `IP`, even though Go lets you leave it out: without it Tamago
+  answers `bad_request`. It is the public address the site sees you at, the
+  proxy's when you use one. The one here is made up: make yours a setting of your
+  program.
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `mostPayloads` does here.
 - After a failure, you can make the same call on the visit again.
@@ -131,7 +135,8 @@ func askTheSite(ctx context.Context, site *http.Client, method, address, content
 ## Get a payload
 
 For a caller that reads the site's pages itself. Hand over what your code read
-from the page. Every value below is made up.
+from the page. `IP` is needed here too: the public address the site sees you at.
+Every value below is made up.
 
 ```go
 package main
