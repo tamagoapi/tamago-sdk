@@ -2,6 +2,7 @@ import functools
 import json
 import re
 import runpy
+import sys
 from pathlib import Path
 
 import httpx
@@ -42,13 +43,17 @@ class Site:
         return httpx.Response(200, headers=kept, text=PAGE if request.url.path == "/" else "1;")
 
 
-def walk_a_visit(stand_in, monkeypatch, site):
+def run_an_example(name, stand_in, monkeypatch, site):
     monkeypatch.setenv("TAMAGO_API_KEY", API_KEY)
     here = functools.partial(tamagoapi.Tamago, address=stand_in.address)
     monkeypatch.setattr(tamagoapi, "Tamago", here)
     client = functools.partial(httpx.Client, transport=httpx.MockTransport(site))
     monkeypatch.setattr(httpx, "Client", client)
-    runpy.run_path(str(EXAMPLES / "walk_a_visit.py"))
+    runpy.run_path(str(EXAMPLES / name))
+
+
+def walk_a_visit(stand_in, monkeypatch, site):
+    run_an_example("walk_a_visit.py", stand_in, monkeypatch, site)
 
 
 def test_the_second_example_walks_a_visit(stand_in, made_up_rules, monkeypatch, capsys):
@@ -86,7 +91,36 @@ def test_a_visit_that_ends_with_its_last_allowed_payload_is_done(
     assert len(stand_in.calls()) == 5
 
 
-@pytest.mark.parametrize("example", ["payload.py", "walk_a_visit.py"])
+def test_the_utmvc_example_walks_a_visit(stand_in, made_up_utmvc_rules, monkeypatch, capsys):
+    stand_in.serves_the_rules(made_up_utmvc_rules)
+    asked = []
+
+    def site(request):
+        asked.append((request.method, request.url, request.headers.get("cookie")))
+        if request.url.path == "/made-up-page":
+            kept = [("set-cookie", f"made_up_session_{each}=value-{each}; Path=/") for each in "21"]
+            page = '<script type="application/made-up" src="/made-up?made=one"></script>'
+            return httpx.Response(200, headers=kept, text=page)
+        return httpx.Response(200, text="var madeUpUtmvcScript = 1;")
+
+    page = "https://www.example.com/made-up-page"
+    monkeypatch.setattr(sys, "argv", ["walk_a_utmvc_visit.py", page])
+    run_an_example("walk_a_utmvc_visit.py", stand_in, monkeypatch, site)
+    assert capsys.readouterr().out.startswith("The cookie is set")
+    (request,) = stand_in.calls()
+    assert request.body["script"] == "var madeUpUtmvcScript = 1;"
+    assert request.body["session_ids"] == ["value-2", "value-1"]
+    before = "made_up_session_2=value-2; made_up_session_1=value-1"
+    assert asked[:2] == [
+        ("GET", page, None),
+        ("GET", "https://www.example.com/made-up?made=one", before),
+    ]
+    ((method, address, cookies),) = asked[2:]
+    assert (method, address.path) == ("GET", "/made-up/resource")
+    assert cookies == before + "; made_up_payload=made-up utmvc payload"
+
+
+@pytest.mark.parametrize("example", ["payload.py", "walk_a_visit.py", "walk_a_utmvc_visit.py"])
 def test_the_front_page_shows_the_example(example):
     assert f"```python\n{(EXAMPLES / example).read_text()}```\n" in FRONT_PAGE
 

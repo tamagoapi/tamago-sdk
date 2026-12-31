@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import copy
 import json
 import ssl
 import threading
@@ -77,6 +78,8 @@ class StandIn:
         if path == "/v1/sensor":
             page = fields["page_url"]
             return 200, json.dumps({"payload": f"payload for {page}", "context": page}).encode()
+        if path == "/v1/utmvc":
+            return 200, b'{"payload": "made-up utmvc payload"}'
         return 200, b'{"form": 1, "protections": {}}'
 
 
@@ -125,10 +128,19 @@ def tamago(stand_in):
         yield tamago
 
 
+def made_up_rules_of(protection):
+    cases = Path(__file__).parents[2] / "cases" / protection
+    return json.loads((cases / "rules/made-up.json").read_text())
+
+
 @pytest.fixture
 def made_up_rules():
-    cases = Path(__file__).parents[2] / "cases/sensor/rules"
-    return json.loads((cases / "made-up.json").read_text())
+    return made_up_rules_of("sensor")
+
+
+@pytest.fixture
+def made_up_utmvc_rules():
+    return made_up_rules_of("utmvc")
 
 
 @pytest.fixture
@@ -140,6 +152,16 @@ def served(stand_in, made_up_rules):
 @pytest.fixture
 def names():
     return (Path(__file__).parents[2] / "NAMES.md").read_text()
+
+
+def changed(rules, *place, to):
+    rules = copy.deepcopy(rules)
+    *before, last = place
+    inner = rules
+    for name in before:
+        inner = inner[name]
+    inner[last] = to
+    return rules
 
 
 def wait_until(holds):

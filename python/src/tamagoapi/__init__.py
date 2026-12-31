@@ -14,8 +14,17 @@ from ._failures import (
     SiteNotOnAllowList,
     UpdateTheSdk,
 )
-from ._tamago import SensorPayload, Tamago, Usage
-from ._visit import Done, FetchScript, SendPayload, Step, Visit
+from ._tamago import SensorPayload, Tamago, Usage, UtmvcPayload
+from ._visit import (
+    Done,
+    FetchScript,
+    SendPayload,
+    SetCookie,
+    Step,
+    ThenFetch,
+    UtmvcVisit,
+    Visit,
+)
 
 __all__ = [
     "ApiKeyRefused",
@@ -34,10 +43,14 @@ __all__ = [
     "SendPayload",
     "SendTheWholeScript",
     "SensorPayload",
+    "SetCookie",
     "SiteNotOnAllowList",
     "Step",
     "Tamago",
+    "ThenFetch",
     "UpdateTheSdk",
     "Usage",
+    "UtmvcPayload",
+    "UtmvcVisit",
     "Visit",
 ]

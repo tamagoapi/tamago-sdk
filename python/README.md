@@ -6,11 +6,12 @@ The Python package of the [Tamago API](https://tamagoapi.com), `tamagoapi`.
 pip install tamagoapi
 ```
 
-Version 0.1.1 covers sensor only. The other protections follow in later versions.
+The code in this folder covers sensor and utmvc. The published version may be
+older: 0.1.1 covers sensor only. The other protections follow in later versions.
 
 Tested on Python 3.11, 3.12, 3.13, 3.14 and 3.15.
 
-## Walk a visit
+## Walk a sensor visit
 
 You fetch the page and hand it over. Each step then says what to do next, until
 `Done`. You make every request to the site yourself, with the HTTP client you
@@ -76,6 +77,49 @@ print(f"The visit is done after {payloads} payloads.")
 - That asking ends, and the connection closes, when you leave the `with` block
   or call `close`. Do that after your last call. A program can also end without it.
 
+## Walk a utmvc visit
+
+A utmvc visit has two steps, and ends with the second. `script_fetched` gives
+`SetCookie`: set that cookie, then at once make the request of its `then_fetch`,
+which carries the cookie. This is [an example](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/python/walk_a_utmvc_visit.py) the
+tests run. Start it with the address of your page.
+
+```python
+import os
+import sys
+
+import httpx
+
+from tamagoapi import Tamago
+
+PAGE_URL = sys.argv[1]
+USER_AGENT = "the user agent you send to the site"
+
+with (
+    Tamago(os.environ["TAMAGO_API_KEY"]) as tamago,
+    httpx.Client(headers={"user-agent": USER_AGENT}) as site,
+):
+    page = site.get(PAGE_URL).raise_for_status()
+    visit, fetch_script = tamago.start_visit(
+        protection="utmvc", page_url=PAGE_URL, page=page.text, user_agent=USER_AGENT
+    )
+    script = site.get(fetch_script.url).raise_for_status()
+    set_cookie = visit.script_fetched(script.text, site.cookies)
+    site.cookies.set(set_cookie.name, set_cookie.value, domain=page.url.host)
+    then_fetch = set_cookie.then_fetch
+    site.request(then_fetch.method, then_fetch.url)
+
+print("The cookie is set, and the site got the request that carries it.")
+```
+
+- Hand over all the cookies you hold for the site, in the order you hold them.
+  The SDK sends the values of those the page-parsing rules name.
+- One script gives one payload, which uses one of your requests. A later page
+  with a utmvc script is a visit of its own.
+- The SDK cannot tell you whether the site accepted the payload.
+- utmvc needs no `ip`, and the whole script is sent each time: `preload` does
+  not take it.
+
 ## Get one payload
 
 For a caller that reads the site's pages itself. Every value below is made up.
@@ -114,6 +158,9 @@ print(answer.payload)
   in place of `script_url`, `script`, `page_inputs` and `page_inputs_later`.
 - `preload` hands Tamago a script before you need its first payload, and `usage`
   gives your remaining and used requests.
+
+For utmvc, call `utmvc` with `user_agent`, `script`, always the whole text, and
+`session_ids`, a list of 1 to 8 cookie values. The answer has `payload`.
 
 ## Failures
 

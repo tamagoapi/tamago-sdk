@@ -1,4 +1,3 @@
-import copy
 import json
 import os
 import signal
@@ -8,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from conftest import API_KEY, RULES, wait_until
+from conftest import API_KEY, RULES, changed, wait_until
 
 from tamagoapi import (
     ApiKeyRefused,
@@ -31,16 +30,6 @@ def start(tamago, page=SCRIPT, page_url=PAGE_URL):
     return tamago.start_visit(
         protection="sensor", page_url=page_url, page=page, user_agent="made-up browser"
     )
-
-
-def changed(rules, *place, to):
-    rules = copy.deepcopy(rules)
-    *before, last = place
-    inner = rules
-    for name in before:
-        inner = inner[name]
-    inner[last] = to
-    return rules
 
 
 def member_sent(visit):

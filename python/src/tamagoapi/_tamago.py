@@ -4,7 +4,7 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from typing import Self
+from typing import Literal, Self, overload
 
 import httpx
 import zstandard
@@ -12,7 +12,7 @@ import zstandard
 from ._connection import Connection, read
 from ._failures import Busy, SendTheWholeScript
 from ._rules import ADDRESS, HeldRules
-from ._visit import FetchScript, Visit
+from ._visit import FetchScript, UtmvcVisit, Visit
 
 _WAIT_WHEN_BUSY_NAMES_NONE = 1
 
@@ -29,6 +29,11 @@ class _Request:
 class SensorPayload:
     payload: str
     context: str
+
+
+@dataclass(frozen=True, slots=True)
+class UtmvcPayload:
+    payload: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +120,13 @@ class Tamago:
         answer = self._ask(deadline, first, after_a_named_wait)
         return SensorPayload(answer["payload"], answer["context"])
 
+    def utmvc(self, *, user_agent: str, script: str, session_ids: list[str]) -> UtmvcPayload:
+        """Gets a payload. Give the whole `script`, and the values of 1 to 8 cookies."""
+        fields = {"user_agent": user_agent, "script": script, "session_ids": session_ids}
+        request = _Request("POST", "/v1/utmvc", ("payload",), _squeezed(fields))
+        answer = self._ask(self._deadline(), request, request)
+        return UtmvcPayload(answer["payload"])
+
     def preload(self, *, protection: str, page_url: str, script: str) -> None:
         """Hands Tamago a script. When this returns, the script is ready."""
         body = _squeezed({"protection": protection, "page_url": page_url, "script": script})
@@ -131,6 +143,12 @@ class Tamago:
         """Gets the page-parsing rules as Tamago served them."""
         return copy.deepcopy(self._rules())
 
+    @overload
+    def start_visit(
+        self, *, protection: Literal["utmvc"], page_url: str, page: str, user_agent: str
+    ) -> tuple[UtmvcVisit, FetchScript]: ...
+
+    @overload
     def start_visit(
         self,
         *,
@@ -139,17 +157,28 @@ class Tamago:
         page: str,
         user_agent: str,
         ip: str | None = None,
-    ) -> tuple[Visit, FetchScript]:
+    ) -> tuple[Visit, FetchScript]: ...
+
+    def start_visit(
+        self,
+        *,
+        protection: str,
+        page_url: str,
+        page: str,
+        user_agent: str,
+        ip: str | None = None,
+    ) -> tuple[Visit | UtmvcVisit, FetchScript]:
         """Reads the page you fetched, and gives a visit with its first step."""
-        visit = Visit(
-            self,
-            self._rules(),
-            protection=protection,
-            page_url=page_url,
-            page=page,
-            user_agent=user_agent,
-            ip=ip,
-        )
+        fields = {
+            "protection": protection,
+            "page_url": page_url,
+            "page": page,
+            "user_agent": user_agent,
+        }
+        if protection == "utmvc":
+            visit = UtmvcVisit(self, self._rules(), **fields)
+        else:
+            visit = Visit(self, self._rules(), **fields, ip=ip)
         return visit, FetchScript(visit.script_url)
 
     def _rules(self) -> dict:
@@ -209,7 +238,7 @@ def _sensor(fields: dict[str, str | None]) -> _Request:
     return _Request("POST", "/v1/sensor", ("payload", "context"), _squeezed(fields))
 
 
-def _squeezed(fields: dict[str, str | None]) -> bytes:
+def _squeezed(fields: dict[str, str | list[str] | None]) -> bytes:
     given = {name: value for name, value in fields.items() if value is not None}
     return zstandard.compress(_utf8(json.dumps(given, ensure_ascii=False)))
 
