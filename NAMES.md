@@ -35,6 +35,9 @@ The fields of `/v1/reese84` are `page_url`, `user_agent`, `script_url`, and
 The fields of `/v1/utmvc` are `user_agent`, `script`, always the whole text, and
 `session_ids`, a list of 1 to 8 cookie values.
 
+In Go, `script_fetched` takes the cookies by name, in a map that has no order. Its
+`ScriptFetchedInOrder` takes them as a list, and a utmvc visit needs that one.
+
 A visit's steps. A sensor visit goes from `fetch_script` to `send_payload`, again
 until `done`. A utmvc visit goes from `fetch_script` to `set_cookie`, its last step.
 A reese84 visit goes from `fetch_script` to `send_payload` to `set_cookie`, its last

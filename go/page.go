@@ -54,12 +54,12 @@ func withoutFormatting(page string) string {
 	return kept.String()
 }
 
-func (r *sensorRules) scriptURL(page *html.Node, pageURL string) (string, bool) {
+func (r *scriptURLRule) address(page *html.Node, pageURL string) (string, bool) {
 	var last string
 	for script := range elementsNamed("script", page) {
 		kind, hasKind := attribute(script, "type")
 		source, hasSource := attribute(script, "src")
-		if hasKind && kind == r.ScriptURL.Type && hasSource && r.ScriptURL.SrcMatches.MatchString(source) {
+		if hasKind && kind == r.Type && hasSource && r.SrcMatches.MatchString(source) {
 			last = source
 		}
 	}

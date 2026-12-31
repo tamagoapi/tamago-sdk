@@ -26,6 +26,7 @@ const (
 	tamagosName = "api.tamagoapi.com"
 	sitesName   = "www.example.com"
 	rules       = "../../cases/sensor/rules/made-up.json"
+	utmvcRules  = "../../cases/utmvc/rules/made-up.json"
 	page        = `<input type="color"><script type="application/made-up" src="/made-up/script.js"></script>`
 	aPayload    = `{"payload":"made-up payload 1","context":"made-up visit context 1"}`
 )
@@ -86,6 +87,40 @@ func TestAVisitThatEndsWithItsLastAllowedPayloadIsDone(t *testing.T) {
 	}
 }
 
+func TestTheUtmvcExampleSetsTheCookieAndMakesTheRequestThatCarriesIt(t *testing.T) {
+	t.Parallel()
+	var seen []string
+	said, counted, err := runExample(t, "utmvc", http.StatusOK, `{"payload":"bWFkZSB1cA+/=="}`, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.UserAgent(), "Mozilla/5.0 ") {
+			http.Error(w, "This is not the caller.", http.StatusForbidden)
+			return
+		}
+		seen = append(seen, strings.Join([]string{r.Method, r.URL.Path, r.Header.Get("cookie")}, " "))
+		switch r.URL.Path {
+		case "/":
+			http.SetCookie(w, &http.Cookie{Name: "made_up_session_2", Value: "b"})
+			_, _ = io.WriteString(w, `<script type="application/made-up" src="/made-up?made=one"></script>`)
+		case "/made-up":
+			http.SetCookie(w, &http.Cookie{Name: "made_up_session_1", Value: "a", Path: "/"})
+			_, _ = io.WriteString(w, "var madeUpUtmvcScript = 1;")
+		default:
+			if !strings.HasPrefix(r.URL.RawQuery, "made=up&chance=0.") {
+				t.Errorf("the last request has the query %s", r.URL.RawQuery)
+			}
+		}
+	})
+	if err != nil || said != "The cookie is set.\n" {
+		t.Fatalf("it ends with %v and says %q", err, said)
+	}
+	last := "GET /made-up/resource made_up_session_2=b; made_up_session_1=a; made_up_payload=bWFkZSB1cA+/=="
+	if expected := []string{"GET / ", "GET /made-up made_up_session_2=b", last}; !slices.Equal(seen, expected) {
+		t.Errorf("the site was asked for %q", seen)
+	}
+	if counted != 1 {
+		t.Errorf("Tamago was asked for %d payloads", counted)
+	}
+}
+
 type standInSite struct {
 	payloadsUntilDone int
 	seen              []string
@@ -115,7 +150,7 @@ func TestTheFrontPageShowsTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"payload/main.go", "visit/main.go"} {
+	for _, name := range []string{"payload/main.go", "visit/main.go", "utmvc/main.go"} {
 		example, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -140,6 +175,10 @@ func runExample(t *testing.T, name string, status int, answer string, site http.
 			t.Errorf("%s was asked with the API key %q", r.Host, r.Header.Get("x-api-key"))
 		}
 		if r.URL.Path == "/v1/page-parsing-rules" {
+			if name == "utmvc" {
+				http.ServeFile(w, r, utmvcRules)
+				return
+			}
 			http.ServeFile(w, r, rules)
 			return
 		}

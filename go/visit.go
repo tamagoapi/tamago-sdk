@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 )
 
@@ -34,19 +36,36 @@ type SendPayload struct {
 	Body        string
 }
 
+type SetCookie struct {
+	Name      string
+	Value     string
+	ThenFetch *ThenFetch
+}
+
+type ThenFetch struct {
+	URL    string
+	Method string
+}
+
 type Done struct{}
 
 func (FetchScript) isStep() {}
 func (SendPayload) isStep() {}
+func (SetCookie) isStep()   {}
 func (Done) isStep()        {}
 
 func (SendPayload) Format(state fmt.State, _ rune) {
 	_, _ = io.WriteString(state, "SendPayload")
 }
 
+func (SetCookie) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "SetCookie")
+}
+
 type Visit struct {
 	client          func() *client
 	rules           *sensorRules
+	utmvc           *utmvcRules
 	pageURL         string
 	userAgent       string
 	ip              string
@@ -77,35 +96,51 @@ func (t *Tamago) StartVisit(ctx context.Context, request VisitRequest) (*Visit, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if held.sensor == nil || request.Protection != "sensor" {
+	var rule *scriptURLRule
+	visit := &Visit{client: t.client, pageURL: request.PageURL, userAgent: request.UserAgent, ip: request.IP}
+	switch {
+	case request.Protection == "sensor" && held.sensor != nil:
+		visit.rules, rule = held.sensor, &held.sensor.ScriptURL
+	case request.Protection == "utmvc" && held.utmvc != nil:
+		visit.utmvc, rule = held.utmvc, &held.utmvc.ScriptURL
+	default:
 		return nil, nil, &UpdateTheSDK{}
 	}
 	page, err := parsePage(request.Page)
 	if err != nil {
 		return nil, nil, &NotFoundOnPage{Missing: "script_url"}
 	}
-	scriptURL, found := held.sensor.scriptURL(page, request.PageURL)
+	scriptURL, found := rule.address(page, request.PageURL)
 	if !found {
 		return nil, nil, &NotFoundOnPage{Missing: "script_url"}
 	}
-	visit := &Visit{
-		client:    t.client,
-		rules:     held.sensor,
-		pageURL:   request.PageURL,
-		userAgent: request.UserAgent,
-		ip:        request.IP,
-		scriptURL: scriptURL,
+	visit.scriptURL = scriptURL
+	if visit.rules != nil {
+		visit.pageInputs, visit.pageInputsLater = visit.rules.PageInputs.lists(page, request.PageURL)
 	}
-	visit.pageInputs, visit.pageInputsLater = held.sensor.PageInputs.lists(page, request.PageURL)
 	return visit, FetchScript{URL: scriptURL}, nil
 }
 
 func (v *Visit) ScriptFetched(ctx context.Context, script string, cookies map[string]string) (Step, error) {
+	if v.utmvc != nil {
+		return nil, errors.New("tamagoapi: a utmvc visit needs the cookies in the order you hold them: call ScriptFetchedInOrder")
+	}
 	return v.sendPayload(ctx, cookies, sentSensorRequest{
 		SensorRequest:   SensorRequest{ScriptURL: v.scriptURL, Script: script},
 		PageInputs:      &v.pageInputs,
 		PageInputsLater: &v.pageInputsLater,
 	})
+}
+
+func (v *Visit) ScriptFetchedInOrder(ctx context.Context, script string, cookies []*http.Cookie) (Step, error) {
+	if v.utmvc != nil {
+		return v.setCookie(ctx, script, cookies)
+	}
+	byName := map[string]string{}
+	for _, cookie := range cookies {
+		byName[cookie.Name] = cookie.Value
+	}
+	return v.ScriptFetched(ctx, script, byName)
 }
 
 func (v *Visit) PayloadSent(ctx context.Context, cookies map[string]string) (Step, error) {
@@ -116,7 +151,7 @@ func (v *Visit) PayloadSent(ctx context.Context, cookies map[string]string) (Ste
 }
 
 func (v *Visit) IsDone(cookies map[string]string) bool {
-	return strings.Contains(cookies[v.rules.VisitDone.Name], v.rules.VisitDone.Text)
+	return v.utmvc != nil || strings.Contains(cookies[v.rules.VisitDone.Name], v.rules.VisitDone.Text)
 }
 
 func (v *Visit) sendPayload(ctx context.Context, cookies map[string]string, request sentSensorRequest) (Step, error) {
