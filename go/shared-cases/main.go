@@ -104,6 +104,12 @@ func stepOrFailure(step tamagoapi.Step, err error) result {
 		if step.ThenFetch != nil {
 			told["then_fetch"] = result{"url": step.ThenFetch.URL, "method": step.ThenFetch.Method}
 		}
+		if step.Domain != "" {
+			told["domain"] = step.Domain
+		}
+		if step.RenewInSeconds != 0 {
+			told["renew_in_seconds"] = step.RenewInSeconds
+		}
 		return told
 	case tamagoapi.Done:
 		return result{"step": "done"}
@@ -131,6 +137,14 @@ func makeCall(tamago *tamagoapi.Tamago, visit *tamagoapi.Visit, name string, wit
 			return failure(err)
 		}
 		return result{"payload": answer.Payload}
+	case "reese84":
+		var request tamagoapi.Reese84Request
+		stopOn(json.Unmarshal(with, &request))
+		answer, err := tamago.Reese84(ctx, request)
+		if err != nil {
+			return failure(err)
+		}
+		return result{"payload": answer.Payload}
 	case "preload":
 		var request tamagoapi.PreloadRequest
 		stopOn(json.Unmarshal(with, &request))
@@ -154,14 +168,20 @@ func makeCall(tamago *tamagoapi.Tamago, visit *tamagoapi.Visit, name string, wit
 		var fetched struct {
 			Script  string          `json:"script"`
 			Cookies json.RawMessage `json:"cookies"`
+			Answer  *string         `json:"answer"`
 		}
 		stopOn(json.Unmarshal(with, &fetched))
+		if fetched.Answer != nil {
+			return stepOrFailure(visit.PayloadSentWithAnswer(*fetched.Answer))
+		}
 		var inOrder []*http.Cookie
 		if name == "script_fetched" && json.Unmarshal(fetched.Cookies, &inOrder) == nil {
 			return stepOrFailure(visit.ScriptFetchedInOrder(ctx, fetched.Script, inOrder))
 		}
 		var byName map[string]string
-		stopOn(json.Unmarshal(fetched.Cookies, &byName))
+		if fetched.Cookies != nil {
+			stopOn(json.Unmarshal(fetched.Cookies, &byName))
+		}
 		if name == "script_fetched" {
 			return stepOrFailure(visit.ScriptFetched(ctx, fetched.Script, byName))
 		}

@@ -18,7 +18,9 @@ const (
 )
 
 var kindsThisVersionKnows = []string{"script_src", "cookie", "cookie_contains", "page_inputs", "post",
-	"cookies_with_name_prefix", "set_cookie", "get", "no_sign"}
+	"cookies_with_name_prefix", "set_cookie", "get", "no_sign",
+	"first_of", "script_text_between", "script_src_without_type", "post_payload_as_json",
+	"cookie_from_json_answer", "json_answer_has"}
 
 type number string
 
@@ -33,6 +35,7 @@ type servedRules struct {
 	form     int64
 	sensor   *sensorRules
 	utmvc    *utmvcRules
+	reese84  *reese84Rules
 }
 
 type sensorRules struct {
@@ -76,11 +79,59 @@ type utmvcRules struct {
 }
 
 type scriptURLRule struct {
-	Find           string         `json:"find"`
-	Type           string         `json:"type"`
-	SrcMatches     *regexp.Regexp `json:"src_matches"`
-	Take           string         `json:"take"`
-	ResolveAgainst string         `json:"resolve_against"`
+	Find           string          `json:"find"`
+	Alternatives   []scriptURLRule `json:"alternatives" may:"be missing"`
+	Type           string          `json:"type" may:"be missing"`
+	SrcMatches     *regexp.Regexp  `json:"src_matches" may:"be missing"`
+	SrcLength      int             `json:"src_length" may:"be missing"`
+	Before         string          `json:"before" may:"be missing"`
+	After          string          `json:"after" may:"be missing"`
+	ValueMatches   *regexp.Regexp  `json:"value_matches" may:"be missing"`
+	Take           string          `json:"take" may:"be missing"`
+	ResolveAgainst string          `json:"resolve_against" may:"be missing"`
+}
+
+type reese84Rules struct {
+	ScriptURL   scriptURLRule     `json:"script_url"`
+	PayloadPost payloadAsJSONRule `json:"payload_post"`
+	TokenCookie struct {
+		Find              string     `json:"find"`
+		AnswerTo          answerTo   `json:"answer_to"`
+		Name              string     `json:"name"`
+		Value             jsonMember `json:"value"`
+		Domain            jsonMember `json:"domain"`
+		RenewAfterSeconds jsonMember `json:"renew_after_seconds"`
+	} `json:"token_cookie"`
+	VisitDone struct {
+		Find       string   `json:"find"`
+		AnswerTo   answerTo `json:"answer_to"`
+		JSONMember string   `json:"json_member"`
+	} `json:"visit_done"`
+}
+
+type payloadAsJSONRule struct {
+	Find string `json:"find"`
+	URL  struct {
+		Rule         string           `json:"rule"`
+		ReplaceQuery []hostInTheQuery `json:"replace_query"`
+	} `json:"url"`
+	Method string `json:"method"`
+	Body   struct {
+		From string `json:"from"`
+	} `json:"body"`
+}
+
+type hostInTheQuery struct {
+	Name   string `json:"name"`
+	HostOf string `json:"host_of"`
+}
+
+type answerTo struct {
+	Rule string `json:"rule"`
+}
+
+type jsonMember struct {
+	JSONMember string `json:"json_member"`
 }
 
 type sessionIDsRule struct {
@@ -154,6 +205,7 @@ func (r *servedRules) UnmarshalJSON(text []byte) error {
 	if r.form == formThisVersionKnows {
 		r.sensor = readRules(served.Protections, "sensor", (*sensorRules).haveChoicesThisVersionKnows)
 		r.utmvc = readRules(served.Protections, "utmvc", (*utmvcRules).haveChoicesThisVersionKnows)
+		r.reese84 = readRules(served.Protections, "reese84", (*reese84Rules).haveChoicesThisVersionKnows)
 	}
 	return nil
 }
@@ -240,7 +292,37 @@ func (r *utmvcRules) haveChoicesThisVersionKnows() bool {
 }
 
 func (r *scriptURLRule) hasChoicesThisVersionKnows() bool {
-	return r.Find == "script_src" && r.Take == "last" && r.ResolveAgainst == "page_url"
+	if r.Find == "first_of" {
+		return len(r.Alternatives) > 0 && !slices.ContainsFunc(r.Alternatives, func(alternative scriptURLRule) bool {
+			return !alternative.hasChoicesThisVersionKnows()
+		})
+	}
+	if r.Take != "last" || r.ResolveAgainst != "page_url" {
+		return false
+	}
+	switch r.Find {
+	case "script_src":
+		return r.Type != "" && r.SrcMatches != nil
+	case "script_text_between":
+		return r.Before != "" && r.After != "" && r.ValueMatches != nil
+	case "script_src_without_type":
+		return r.SrcMatches != nil && r.SrcLength > 0
+	}
+	return false
+}
+
+func (r *reese84Rules) haveChoicesThisVersionKnows() bool {
+	return r.ScriptURL.hasChoicesThisVersionKnows() &&
+		r.PayloadPost.Find == "post_payload_as_json" &&
+		r.PayloadPost.URL.Rule == "script_url" &&
+		r.PayloadPost.Body.From == "payload" &&
+		r.TokenCookie.Find == "cookie_from_json_answer" &&
+		r.TokenCookie.AnswerTo.Rule == "payload_post" &&
+		r.VisitDone.Find == "json_answer_has" &&
+		r.VisitDone.AnswerTo.Rule == "payload_post" &&
+		!slices.ContainsFunc(r.PayloadPost.URL.ReplaceQuery, func(part hostInTheQuery) bool {
+			return part.HostOf != "page_url"
+		})
 }
 
 func (r *payloadRequestRule) hasChoicesThisVersionKnows() bool {

@@ -66,7 +66,7 @@ func (f *NoAnswer) Error() string {
 func (f *NoAnswer) Unwrap() error { return f.cause }
 
 func (f *NotFoundOnPage) Error() string {
-	return "tamagoapi: the page or the cookies hold nothing for the rule " + f.Missing
+	return "tamagoapi: the page, the cookies or the site's answer hold nothing for the rule " + f.Missing
 }
 
 func (f *UpdateTheSDK) Error() string {
