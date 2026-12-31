@@ -103,7 +103,7 @@ export class NotFoundOnPage extends Failure {
   constructor(missing: string) {
     super(
       "not_found_on_page",
-      `The page-parsing rule ${missing} finds nothing on the page or in the cookies.`,
+      `The page-parsing rule ${missing} finds nothing on the page, in the cookies or in the site's answer.`,
     );
     this.missing = missing;
   }

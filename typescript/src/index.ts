@@ -15,7 +15,10 @@ export {
   UpdateTheSdk,
 } from "./failures.ts";
 export type {
+  CallOptions,
   PreloadFields,
+  Reese84Fields,
+  Reese84Payload,
   SensorFields,
   SensorPayload,
   Settings,
@@ -28,6 +31,10 @@ export type {
   Cookies,
   Done,
   FetchScript,
+  Reese84SendPayload,
+  Reese84SetCookie,
+  Reese84Visit,
+  Reese84VisitFields,
   SendPayload,
   SetCookie,
   Step,
