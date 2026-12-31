@@ -26,6 +26,10 @@ path = "../examples/rust/get_a_payload.rs"
 name = "walk_a_visit"
 path = "../examples/rust/walk_a_visit.rs"
 
+[[example]]
+name = "walk_a_utmvc_visit"
+path = "../examples/rust/walk_a_utmvc_visit.rs"
+
 [dependencies]
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls"] }
 html5ever = "0.40"

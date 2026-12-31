@@ -8,6 +8,7 @@ use stand_in::StandIn;
 
 const ONE_PAYLOAD: &str = include_str!("../../examples/rust/get_a_payload.rs");
 const A_VISIT: &str = include_str!("../../examples/rust/walk_a_visit.rs");
+const A_UTMVC_VISIT: &str = include_str!("../../examples/rust/walk_a_utmvc_visit.rs");
 const FRONT_PAGE: &str = include_str!("../README.md");
 
 async fn runs(example: &str, stand_in: &StandIn) -> Output {
@@ -89,9 +90,43 @@ async fn a_visit_that_ends_with_its_last_allowed_payload_is_done() {
     assert_eq!(seen.payloads_counted.load(Ordering::Relaxed), 5);
 }
 
+#[tokio::test]
+async fn the_utmvc_example_sets_the_cookie_and_makes_the_request_that_carries_it() {
+    let stand_in = StandIn::answering_payloads_once_this_many_wait(1).await;
+    assert_eq!(
+        says("walk_a_utmvc_visit", &stand_in).await,
+        "The cookie is set.\n"
+    );
+    let mut connections = stand_in.connections();
+    connections.sort();
+    assert_eq!(
+        connections,
+        ["api.tamagoapi.com:443", "www.example.com:443"]
+    );
+    assert_eq!(
+        stand_in.site_requests(),
+        [
+            "GET / | the user agent you send to the site |  | ",
+            "GET /made-up | the user agent you send to the site |  | ",
+            "GET /made-up/resource | the user agent you send to the site |  | ",
+        ]
+    );
+    let last = stand_in.seen.site_cookies.lock().unwrap().pop().unwrap();
+    let (query, cookies) = last.split_once(" | ").unwrap();
+    assert!(query.starts_with("made=up&chance=0."), "{query}");
+    assert_eq!(
+        cookies,
+        "made_up_bm_sz=made-up-bm-sz; made_up_session_2=made-up-session-b; \
+         made_up_session_1=made-up-session-a; \
+         made_up_payload=made-up payload for [\"made-up-session-b\",\"made-up-session-a\"]"
+    );
+    let counted = &stand_in.seen.payloads_counted;
+    assert_eq!(counted.load(Ordering::Relaxed), 1);
+}
+
 #[test]
-fn the_front_page_shows_both_examples() {
-    for example in [ONE_PAYLOAD, A_VISIT] {
+fn the_front_page_shows_every_example() {
+    for example in [ONE_PAYLOAD, A_VISIT, A_UTMVC_VISIT] {
         assert!(FRONT_PAGE.contains(&format!("```rust,no_run\n{example}```\n")));
     }
 }

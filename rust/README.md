@@ -1,13 +1,14 @@
 # Tamago SDK for Rust
 
-Walk a visit with the [Tamago API](https://tamagoapi.com), from the page to the
-last payload, or get one payload with one call.
+Walk a visit with the [Tamago API](https://tamagoapi.com), from the page to its
+last step, or get one payload with one call.
 
 ```sh
 cargo add tamagoapi
 ```
 
-Version 0.1.1 covers sensor only. The other protections follow in later versions.
+The code in this folder covers sensor and utmvc. The published version may be
+older: 0.1.1 covers sensor only. The other protections follow in later versions.
 Tested on Rust 1.101.0, the newest stable version, and used with `tokio`.
 The examples also need `cargo add tokio --features macros,rt-multi-thread`, and
 the first one `cargo add reqwest`.
@@ -15,7 +16,7 @@ the first one `cargo add reqwest`.
 ## Walk a visit
 
 You fetch the page and hand it over. Each `Step` then says what to do next,
-until `Done`. You make every request to the site yourself, with the HTTP client
+until `Done`, or for utmvc until `SetCookie`. You make every request to the site yourself, with the HTTP client
 you like, and hand over the cookies you hold. The SDK reads the page and talks
 only to Tamago.
 
@@ -110,6 +111,96 @@ async fn ask_the_site(
 - After a failure, you can make the same call on the visit again.
 - Keep a `_` arm in your `match`, because a later version can add a step.
 
+## Walk a utmvc visit
+
+A utmvc visit takes one payload, and you set it as a cookie. This is
+[an example the tests run](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/rust/walk_a_utmvc_visit.rs).
+It reads your API key from `TAMAGO_API_KEY`.
+
+```rust,no_run
+use reqwest::header::{COOKIE, SET_COOKIE};
+use reqwest::{Client, RequestBuilder};
+use tamagoapi::{Step, Tamago, VisitRequest};
+
+type Problem = Box<dyn std::error::Error>;
+type Cookies = Vec<(String, String)>;
+
+const PAGE_URL: &str = "https://www.example.com/";
+const USER_AGENT: &str = "the user agent you send to the site";
+
+#[tokio::main]
+async fn main() -> Result<(), Problem> {
+    let tamago = Tamago::new(std::env::var("TAMAGO_API_KEY")?);
+    let site = Client::builder().user_agent(USER_AGENT).build()?;
+    let mut cookies = Cookies::new();
+
+    let page = ask_the_site(site.get(PAGE_URL), &mut cookies).await?;
+    let (mut visit, mut step) = tamago
+        .start_visit(VisitRequest {
+            protection: "utmvc",
+            page_url: PAGE_URL,
+            page: &page,
+            user_agent: USER_AGENT,
+            ..VisitRequest::default()
+        })
+        .await?;
+
+    loop {
+        step = match step {
+            Step::FetchScript { url, .. } => {
+                let script = ask_the_site(site.get(url), &mut cookies).await?;
+                let held = cookies.iter().map(|(name, value)| (name, value));
+                visit.script_fetched(&script, held).await?
+            }
+            Step::SetCookie {
+                name,
+                value,
+                then_fetch,
+                ..
+            } => {
+                set_cookie(&mut cookies, &name, &value);
+                if let Some(next) = then_fetch {
+                    let request = site.request(next.method.parse()?, next.url);
+                    ask_the_site(request, &mut cookies).await?;
+                }
+                break;
+            }
+            _ => return Err("This caller does not know the step.".into()),
+        };
+    }
+    println!("The cookie is set.");
+    Ok(())
+}
+
+async fn ask_the_site(request: RequestBuilder, cookies: &mut Cookies) -> Result<String, Problem> {
+    let sent: Vec<String> = cookies.iter().map(|(n, v)| format!("{n}={v}")).collect();
+    let answer = request.header(COOKIE, sent.join("; ")).send().await?;
+    for cookie in answer.headers().get_all(SET_COOKIE) {
+        let cookie = cookie.to_str()?.split(';').next().unwrap_or_default();
+        if let Some((name, value)) = cookie.split_once('=') {
+            set_cookie(cookies, name.trim(), value.trim());
+        }
+    }
+    Ok(answer.error_for_status()?.text().await?)
+}
+
+fn set_cookie(cookies: &mut Cookies, name: &str, value: &str) {
+    match cookies.iter_mut().find(|(held, _)| held == name) {
+        Some((_, held)) => *held = value.to_owned(),
+        None => cookies.push((name.to_owned(), value.to_owned())),
+    }
+}
+```
+
+- Hand over all the cookies you hold for the site, in the order the site set them.
+  A `HashMap` keeps no order, so keep them in a list, as `set_cookie` does here.
+- `SetCookie` is the visit's last step. Set the cookie for the host of your page,
+  then at once make the request of `then_fetch`, which carries it.
+- The SDK cannot tell you whether the site accepted the payload: the site gives no
+  sign.
+- Each script uses one of your requests. A later page with a utmvc script is a visit
+  of its own.
+
 ## Get a payload
 
 For a caller that reads the site's pages itself.
@@ -150,11 +241,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+For utmvc, call `utmvc` with a `UtmvcRequest`: `user_agent`, `script` and
+`session_ids`, the values of the site's session cookies in the order you hold them.
+
 ## What it does for you
 
 - Make one `Tamago` and keep it: it opens one connection and uses it for every
   call. A clone shares that connection.
-- It sends the script hash first, and the whole script only when Tamago asks.
+- For sensor it sends the script hash first, and the whole script only when Tamago
+  asks. For utmvc it always sends the whole script.
 - On `busy` it waits and asks again, within your time limit of 30 seconds.
   `Tamago::with_settings` takes another limit or address.
 - It asks Tamago for the page-parsing rules when you make `Tamago`, and every
@@ -174,7 +269,8 @@ such as an error page of a server in between, is `NoAnswer` too.
 
 `NotFoundOnPage` names in `missing` the rule that finds nothing on the page or
 in your cookies. `UpdateTheSdk` means that this version cannot read the rules
-for the protection you asked for. `sensor`, `preload` and `usage` go on working.
+for the protection you asked for. `sensor`, `utmvc`, `preload` and `usage` go on
+working.
 
 Printing a `Tamago`, a visit, a step, a request, an answer or a failure shows
 no API key, cookie, page or script.
