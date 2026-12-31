@@ -8,13 +8,14 @@ The package `tamagoapi` holds JavaScript and its types, so it works from both.
 npm install tamagoapi
 ```
 
-Version 0.1.1 covers sensor only. The other protections follow in later versions.
+The code in this folder covers sensor and utmvc. The published version may be
+older: 0.1.1 covers sensor only. The other protections follow in later versions.
 
 It is tested on Node 22, 24 and 26, the versions with long-term support on
 29 December 2026. It needs Node 22.19 or newer. Bun, Deno and browsers are not
 tested.
 
-## Walk a visit
+## Walk a sensor visit
 
 You fetch the page and hand it over. Each step then says what to do next, until
 `done`. You make every request to the site yourself, with the HTTP client you
@@ -94,6 +95,67 @@ console.log(`The visit is done after ${payloads} payloads.`);
 - That asking ends, and the connection closes, when you call `close`. Do that
   after your last call. A program can also end without it.
 
+## Walk a utmvc visit
+
+A utmvc visit has two steps, and ends with the second. `scriptFetched` gives
+`set_cookie`: set that cookie, then at once make the request of its `thenFetch`,
+which carries the cookie. This is
+[walk-a-utmvc-visit.mts](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/typescript/walk-a-utmvc-visit.mts), which the tests run.
+Start it with the address of your page:
+
+```ts
+import { Tamago } from "tamagoapi";
+
+const PAGE_URL = process.argv[2] ?? "";
+const USER_AGENT = "the user agent you send to the site";
+
+const cookies: Record<string, string> = {};
+
+async function askTheSite(url: string, method = "GET"): Promise<Response> {
+  const cookie = Object.entries(cookies)
+    .map((held) => held.join("="))
+    .join("; ");
+  const answer = await fetch(url, { method, headers: { "user-agent": USER_AGENT, cookie } });
+  for (const line of answer.headers.getSetCookie()) {
+    const [, name, value] = /^([^=;]+)=([^;]*)/.exec(line) ?? [];
+    if (name !== undefined && value !== undefined) cookies[name.trim()] = value.trim();
+  }
+  return answer;
+}
+
+async function textFrom(url: string): Promise<string> {
+  const answer = await askTheSite(url);
+  if (!answer.ok) throw new Error(`The site answered with ${answer.status}.`);
+  return answer.text();
+}
+
+const tamago = new Tamago(process.env.TAMAGO_API_KEY ?? "");
+const { visit, step } = await tamago.startVisit({
+  protection: "utmvc",
+  pageUrl: PAGE_URL,
+  page: await textFrom(PAGE_URL),
+  userAgent: USER_AGENT,
+});
+
+const script = await textFrom(step.url);
+const { name, value, thenFetch } = await visit.scriptFetched(script, cookies);
+cookies[name] = value;
+await askTheSite(thenFetch.url, thenFetch.method);
+
+await tamago.close();
+console.log("The cookie is set, and the site got the request that carries it.");
+```
+
+- Hand over all the cookies you hold for the site, in the order you hold them.
+  The SDK sends the values of those the page-parsing rules name.
+- One script gives one payload, which uses one of your requests. A later page
+  with a utmvc script is a visit of its own.
+- The SDK cannot tell you whether the site accepted the payload.
+- utmvc takes no `ip`, and the whole script is sent each time: `preload` does not
+  take it.
+- `value` is the payload, so it is left out when you print the step, copy it with
+  a spread or write it as JSON. Read `value` itself.
+
 ## Get one payload
 
 For a caller that reads the site's pages itself. This is
@@ -135,19 +197,21 @@ promise. A redirect is never followed.
 | ----------------------------------------------------- | -------------------------------------------------------------------------- |
 | `new Tamago(apiKey, { address, timeLimit })`          | What every call is made on. `timeLimit` is in seconds, 30 if you name none |
 | `sensor({ pageUrl, userAgent, abck, bmSz, ip, ... })` | `payload` and `context`                                                    |
+| `utmvc({ userAgent, script, sessionIds })`            | `payload`                                                                  |
 | `preload({ protection, pageUrl, script })`            | Nothing: when it returns, the script is ready                              |
 | `usage()`                                             | `remaining`, and `used` for each vendor                                    |
 | `pageParsingRules()`                                  | The page-parsing rules as Tamago served them                               |
 | `startVisit({ protection, pageUrl, page, ... })`      | `visit`, and its first `step`                                              |
 | `close()`                                             | Nothing: when it returns, the asking and the connection have ended         |
 
-A visit has two calls, `scriptFetched(script, cookies)` and
-`payloadSent(cookies)`. Each gives the next step. Its `kind` says which one it is:
+A sensor visit has two calls that give a step, `scriptFetched(script, cookies)`
+and `payloadSent(cookies)`. A utmvc visit has only the first. Each gives the next step. Its `kind` says which one it is:
 
 | Step           | Holds                                  | What you do                                    |
 | -------------- | -------------------------------------- | ---------------------------------------------- |
 | `fetch_script` | `url`                                  | Fetch that script, then call `scriptFetched`   |
 | `send_payload` | `url`, `method`, `contentType`, `body` | Send that to the site, then call `payloadSent` |
+| `set_cookie`   | `name`, `value`, `thenFetch`           | Set that cookie, then make that request        |
 | `done`         | Nothing                                | The visit needs no more payloads               |
 
 For `sensor`:
@@ -159,6 +223,9 @@ For `sensor`:
   instead.
 - If you give `scriptHash` and no `script`, you hear `SendTheWholeScript` as a
   failure when Tamago does not know it.
+
+For `utmvc`, `script` is always the whole text, and `sessionIds` is a list of 1 to
+8 cookie values.
 
 ## Failures
 

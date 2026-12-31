@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import { Connection, notTamagosOwn, squeezed, TimeLeft } from "./connection.ts";
 import { SendTheWholeScript } from "./failures.ts";
 import { HeldRules } from "./rules.ts";
-import { type Step, Visit, type VisitFields } from "./visit.ts";
+import {
+  type FetchScript,
+  type Step,
+  UtmvcVisit,
+  type UtmvcVisitFields,
+  Visit,
+  type VisitFields,
+} from "./visit.ts";
 
 const USUAL_ADDRESS = "https://api.tamagoapi.com";
 const USUAL_TIME_LIMIT = 30;
@@ -30,6 +37,16 @@ export interface SensorFields {
 export interface SensorPayload {
   payload: string;
   context: string;
+}
+
+export interface UtmvcFields {
+  userAgent: string;
+  script: string;
+  sessionIds: readonly string[];
+}
+
+export interface UtmvcPayload {
+  payload: string;
 }
 
 export interface PreloadFields {
@@ -90,6 +107,19 @@ export class Tamago {
     return { payload, context };
   }
 
+  async utmvc(fields: UtmvcFields): Promise<UtmvcPayload> {
+    const timeLeft = new TimeLeft(this.#timeLimit);
+    const body = await squeezed({
+      user_agent: fields.userAgent,
+      script: fields.script,
+      session_ids: fields.sessionIds,
+    });
+    const answer = await this.#connection.askUntilNotBusy("/v1/utmvc", timeLeft, body);
+    const { payload } = answer as UtmvcPayload;
+    if (typeof payload !== "string") throw notTamagosOwn(200);
+    return { payload };
+  }
+
   async preload(fields: PreloadFields): Promise<void> {
     const timeLeft = new TimeLeft(this.#timeLimit);
     const body = await squeezed({
@@ -112,8 +142,15 @@ export class Tamago {
     return structuredClone({ ...(await this.#rules.get(new TimeLeft(this.#timeLimit))) });
   }
 
-  async startVisit(fields: VisitFields): Promise<{ visit: Visit; step: Step }> {
+  async startVisit(fields: UtmvcVisitFields): Promise<{ visit: UtmvcVisit; step: FetchScript }>;
+  async startVisit(fields: VisitFields): Promise<{ visit: Visit; step: Step }>;
+  async startVisit(
+    fields: VisitFields | UtmvcVisitFields,
+  ): Promise<{ visit: Visit; step: Step } | { visit: UtmvcVisit; step: FetchScript }> {
     const served = await this.#rules.get(new TimeLeft(this.#timeLimit));
+    if (fields.protection === "utmvc") {
+      return UtmvcVisit.start((asked) => this.utmvc(asked), served, fields);
+    }
     return Visit.start((asked) => this.sensor(asked), served, fields);
   }
 

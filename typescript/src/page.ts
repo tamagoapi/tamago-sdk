@@ -23,7 +23,11 @@ export class Page {
       .filter((script) => script.get("type") === rule.type)
       .map((script) => script.get("src"))
       .findLast((src) => src !== undefined && fits.test(src));
-    return src === undefined ? undefined : URL.parse(src, this.#url)?.href;
+    return src === undefined ? undefined : this.addressOf(src);
+  }
+
+  addressOf(place: string): string | undefined {
+    return URL.parse(place, this.#url)?.href;
   }
 
   inputLists(rule: PageInputsRule): { now: string; later: string } {

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inspect } from "node:util";
 import { Failure, Tamago } from "tamagoapi";
-import { type Answer, aPayload, made, refusal, startStandIn } from "./stand-in.ts";
+import { type Answer, aPayload, made, printed, refusal, startStandIn } from "./stand-in.ts";
 
 const secrets = {
   abck: "secret-abck",
@@ -11,14 +10,6 @@ const secrets = {
   context: "secret-context",
 };
 const apiKey = "secret-api-key";
-
-const printed = (value: object) =>
-  [
-    String(value),
-    JSON.stringify(value),
-    inspect(value, { depth: Infinity, showHidden: true, getters: true }),
-    value instanceof Error ? value.stack : "",
-  ].join("\n");
 
 const answers: Record<string, [Answer | undefined, string]> = {
   "API key refused": [refusal(401, "api_key_refused"), "ApiKeyRefused"],
