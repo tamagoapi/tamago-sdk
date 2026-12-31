@@ -1,3 +1,4 @@
+import asyncio
 import gc
 import os
 import signal
@@ -5,13 +6,15 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from conftest import API_KEY, wait_until
+from httpcore._backends.anyio import AnyIOStream
 
-from tamagoapi import NoAnswer, SensorPayload, Tamago
+from tamagoapi import NoAnswer, SensorPayload, Tamago, _rules
 
 
 def ask(tamago, page):
@@ -61,6 +64,44 @@ def test_a_call_ends_at_its_time_limit_and_takes_no_other_call_with_it(stand_in)
     before = stand_in.calls()[0].connection
     tamago.usage()
     assert stand_in.calls()[-1].connection != before
+
+
+@pytest.fixture
+def slow_set_up(monkeypatch):
+    write = AnyIOStream.write
+    started = threading.Event()
+    set_up = weakref.WeakSet()
+
+    async def slow_at_first(stream, buffer, timeout=None):
+        if stream not in set_up:
+            set_up.add(stream)
+            started.set()
+            await asyncio.sleep(0.5)
+        await write(stream, buffer, timeout)
+
+    monkeypatch.setattr(AnyIOStream, "write", slow_at_first)
+    return started
+
+
+def test_a_call_given_up_while_the_connection_is_set_up_takes_no_other_call_with_it(
+    slow_set_up, stand_in, monkeypatch
+):
+    monkeypatch.setattr(_rules, "BETWEEN_TWO_ASKS", 0.3)
+    with Tamago(API_KEY, address=stand_in.address) as tamago:
+        assert slow_set_up.wait(5)
+        assert tamago.usage().remaining == 999
+
+
+def test_closing_while_the_connection_is_set_up_takes_no_call_under_way_with_it(
+    slow_set_up, stand_in
+):
+    tamago = Tamago(API_KEY, address=stand_in.address)
+    assert slow_set_up.wait(5)
+    with ThreadPoolExecutor(1) as other:
+        usage = other.submit(tamago.usage)
+        time.sleep(0.1)
+        tamago.close()
+        assert usage.result().remaining == 999
 
 
 def test_a_cookie_from_tamago_is_not_sent_back(stand_in, tamago):

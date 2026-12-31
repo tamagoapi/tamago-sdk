@@ -127,6 +127,9 @@ class _Lines:
         except TimeoutError as late:
             await self._replace(line)
             raise NoAnswer("No answer arrived within the time limit.") from late
+        except asyncio.CancelledError:
+            await self._replace(line)
+            raise
         except httpx.HTTPError as lost:
             raise NoAnswer("No answer arrived.") from lost
 
@@ -137,6 +140,11 @@ class _Lines:
 
 
 class _Line:
+    """Leaves a request running when its caller gives up, until no other caller waits here.
+
+    httpx can break an HTTP/2 connection for every request on it when it cancels one of them.
+    """
+
     def __init__(self, headers: dict[str, str], trust: ssl.SSLContext) -> None:
         self._client = httpx.AsyncClient(
             http2=True,
@@ -149,18 +157,22 @@ class _Line:
             ),
         )
         self._asking = 0
+        self._given_up = set()
         self._closes_when_free = False
         self._last_http2_stream = None
 
     async def ask(self, request: dict) -> httpx.Response:
         self._asking += 1
+        opening = {"trace": _closes_a_cancelled_opening()}
+        asked = asyncio.ensure_future(self._client.request(**request, extensions=opening))
         try:
-            opening = {"trace": _closes_a_cancelled_opening()}
-            response = await self._client.request(**request, extensions=opening)
+            await asyncio.wait([asked])
+            response = asked.result()
         finally:
             self._asking -= 1
-            if self._closes_when_free and not self._asking:
-                await self._client.aclose()
+            if not asked.done():
+                self._given_up.add(asked)
+            await self._close_if_free()
         if response.http_version == "HTTP/2":
             self._last_http2_stream = response.extensions["network_stream"]
         return response
@@ -172,7 +184,13 @@ class _Line:
 
     async def close_when_free(self) -> None:
         self._closes_when_free = True
-        if not self._asking:
+        await self._close_if_free()
+
+    async def _close_if_free(self) -> None:
+        if self._closes_when_free and not self._asking:
+            for asked in self._given_up:
+                asked.cancel()
+            await asyncio.gather(*self._given_up, return_exceptions=True)
             await self._client.aclose()
 
 
