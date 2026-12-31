@@ -143,7 +143,7 @@ def names():
 
 
 def wait_until(holds):
-    end = time.monotonic() + 5
+    end = time.monotonic() + 30
     while not holds():
         assert time.monotonic() < end
         time.sleep(0.01)

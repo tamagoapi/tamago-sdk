@@ -127,6 +127,9 @@ class _Lines:
         except TimeoutError as late:
             await self._replace(line)
             raise NoAnswer("No answer arrived within the time limit.") from late
+        except asyncio.CancelledError:
+            await self._replace(line)
+            raise
         except httpx.HTTPError as lost:
             raise NoAnswer("No answer arrived.") from lost
 
@@ -137,6 +140,12 @@ class _Lines:
 
 
 class _Line:
+    """Ends a request whose caller gave up only once it is sent, or when no other caller waits here.
+
+    httpx breaks an HTTP/2 connection for every request on it when it cancels one of them while
+    that one sets the connection up. One that is sent has to end: it holds up the other answers.
+    """
+
     def __init__(self, headers: dict[str, str], trust: ssl.SSLContext) -> None:
         self._client = httpx.AsyncClient(
             http2=True,
@@ -149,21 +158,36 @@ class _Line:
             ),
         )
         self._asking = 0
+        self._sent = set()
+        self._given_up = set()
         self._closes_when_free = False
         self._last_http2_stream = None
 
     async def ask(self, request: dict) -> httpx.Response:
         self._asking += 1
+        steps = {"trace": _follows(self._is_sent)}
+        asked = asyncio.ensure_future(self._client.request(**request, extensions=steps))
         try:
-            opening = {"trace": _closes_a_cancelled_opening()}
-            response = await self._client.request(**request, extensions=opening)
+            await asyncio.wait([asked])
+        except asyncio.CancelledError:
+            self._given_up.add(asked)
+            if asked in self._sent:
+                asked.cancel()
+            raise
         finally:
             self._asking -= 1
-            if self._closes_when_free and not self._asking:
-                await self._client.aclose()
+            self._sent.discard(asked)
+            await self._close_if_free()
+        response = asked.result()
         if response.http_version == "HTTP/2":
             self._last_http2_stream = response.extensions["network_stream"]
         return response
+
+    def _is_sent(self) -> None:
+        asked = asyncio.current_task()
+        self._sent.add(asked)
+        if asked in self._given_up:
+            asked.cancel()
 
     def has_closed(self) -> bool:
         """An idle HTTP/2 connection has something to read once Tamago has closed it."""
@@ -172,12 +196,21 @@ class _Line:
 
     async def close_when_free(self) -> None:
         self._closes_when_free = True
-        if not self._asking:
+        await self._close_if_free()
+
+    async def _close_if_free(self) -> None:
+        if self._closes_when_free and not self._asking:
+            for asked in self._given_up:
+                asked.cancel()
+            await asyncio.gather(*self._given_up, return_exceptions=True)
             await self._client.aclose()
 
 
-def _closes_a_cancelled_opening() -> Callable[[str, dict], Awaitable[None]]:
-    """httpx leaves a connection open when a request is cancelled during its TLS handshake."""
+def _follows(is_sent: Callable[[], None]) -> Callable[[str, dict], Awaitable[None]]:
+    """Says when a request is sent, and closes a connection cancelled during its TLS handshake.
+
+    httpx leaves that connection open.
+    """
     opened = []
 
     async def trace(event: str, info: dict) -> None:
@@ -187,5 +220,7 @@ def _closes_a_cancelled_opening() -> Callable[[str, dict], Awaitable[None]]:
         if step == ["start_tls", "failed"]:
             for stream in opened:
                 await stream.aclose()
+        if step == ["receive_response_headers", "started"]:
+            is_sent()
 
     return trace
