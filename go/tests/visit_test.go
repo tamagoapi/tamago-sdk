@@ -456,6 +456,8 @@ func TestThePageIsReadAsABrowserReadsIt(t *testing.T) {
 		"the first of two like attributes": {`<input type="color" type="date">`, plain},
 		"text that looks like an input":    {`<!--<input type="date">--><script>'<input type="date">'</script><input type="color">`, plain},
 		"inputs among bold and links":      {`<b><p><input type="color"></b><a title='<input type="date">'></a><a><input type="date"></a>`, plain + dated},
+		"a formatting tag in a name":       {`<input type="color" name="<b>">`, "11,-17,18,20,-21,220,24;"},
+		"bold that ends a picture":         {`<svg><b></b><script>'<input type="date">'</script></svg><input type="color">`, plain},
 		"an input a table pushes out":      {`<table><tr><td><input type="color"></td></tr><input type="date"></table>`, dated + plain},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -489,6 +491,8 @@ func TestAPageThatReopensManyTagsDoesNotHoldTheCaller(t *testing.T) {
 		"in a paragraph":                "<p>%s",
 		"in a select":                   "<p><select>%s</select>",
 		"in the style of a picture":     "<p><svg><style>%s</style></svg>",
+		"in what looks like an input":   `<p><svg><title/><g x="</title><input y=">%s">`,
+		"in what looks like a tag":      `<p><svg><title/><g x="</title><g y=">%s">`,
 		"after a picture's empty title": "<p><svg><title/>%s</svg>",
 	} {
 		t.Run(name, func(t *testing.T) {
