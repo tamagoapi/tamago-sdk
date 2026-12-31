@@ -50,6 +50,8 @@ type Fits<T> = (rule: unknown) => rule is T;
 
 const text = (rule: unknown): rule is string => typeof rule === "string";
 
+const filledText = (rule: unknown): rule is string => text(rule) && rule !== "";
+
 const wholeNumber = (rule: unknown): rule is number => Number.isSafeInteger(rule);
 
 const only =
@@ -171,11 +173,71 @@ const utmvc = holding({
   visit_done: holding({ find: only("no_sign") }),
 });
 
+const oneScriptUrl = either(
+  scriptUrl,
+  either(
+    holding({
+      find: only("script_text_between"),
+      before: filledText,
+      after: filledText,
+      value_matches: pattern,
+      take: only("last"),
+      resolve_against: only("page_url"),
+    }),
+    holding({
+      find: only("script_src_without_type"),
+      src_matches: pattern,
+      src_length: wholeNumber,
+      take: only("last"),
+      resolve_against: only("page_url"),
+    }),
+  ),
+);
+
+const reese84ScriptUrl = either(
+  oneScriptUrl,
+  holding({ find: only("first_of"), alternatives: listOf(oneScriptUrl) }),
+);
+
+const replaceQuery = listOf(holding({ name: text, host_of: only("page_url") }));
+
+const jsonMember = holding({ json_member: text });
+
+const answerToThePayload = holding({ rule: only("payload_post") });
+
+const reese84 = holding({
+  script_url: reese84ScriptUrl,
+  payload_post: holding({
+    find: only("post_payload_as_json"),
+    url: holding({ rule: only("script_url"), replace_query: replaceQuery }),
+    method: text,
+    body: holding({ from: only("payload") }),
+  }),
+  token_cookie: holding({
+    find: only("cookie_from_json_answer"),
+    answer_to: answerToThePayload,
+    name: text,
+    value: jsonMember,
+    domain: jsonMember,
+    path: text,
+    renew_after_seconds: jsonMember,
+  }),
+  visit_done: holding({
+    find: only("json_answer_has"),
+    answer_to: answerToThePayload,
+    json_member: text,
+    ask_again_after_seconds: jsonMember,
+  }),
+});
+
 type Held<F> = F extends Fits<infer T> ? T : never;
 export type ScriptUrlRule = Held<typeof scriptUrl>;
+export type Reese84ScriptUrlRule = Held<typeof reese84ScriptUrl>;
+export type ReplaceQueryRule = Held<typeof replaceQuery>;
 export type PageInputsRule = Held<typeof pageInputs>;
 export type SensorRules = Held<typeof sensor>;
 export type UtmvcRules = Held<typeof utmvc>;
+export type Reese84Rules = Held<typeof reese84>;
 
 const KINDS = new Set([
   "script_src",
@@ -187,6 +249,12 @@ const KINDS = new Set([
   "set_cookie",
   "get",
   "no_sign",
+  "first_of",
+  "script_text_between",
+  "script_src_without_type",
+  "post_payload_as_json",
+  "cookie_from_json_answer",
+  "json_answer_has",
 ]);
 
 const knowsEveryKind = (rules: unknown): boolean => {
@@ -211,3 +279,5 @@ const rulesOf =
 export const sensorRules = rulesOf(sensor);
 
 export const utmvcRules = rulesOf(utmvc);
+
+export const reese84Rules = rulesOf(reese84);

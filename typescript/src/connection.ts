@@ -14,14 +14,24 @@ const squeeze = promisify(zstdCompress);
 export const squeezed = (fields: object): Promise<Uint8Array> => squeeze(JSON.stringify(fields));
 
 export class TimeLeft {
+  readonly stoppedBy: AbortSignal | undefined;
   readonly #ends: number;
 
-  constructor(seconds: number) {
+  constructor(seconds: number, stoppedBy?: AbortSignal) {
     this.#ends = performance.now() + seconds * 1000;
+    this.stoppedBy = stoppedBy;
   }
 
   get ms(): number {
     return this.#ends - performance.now();
+  }
+}
+
+async function waitUnlessStopped(ms: number, stoppedBy: AbortSignal | undefined): Promise<void> {
+  try {
+    await wait(ms, undefined, stoppedBy ? { signal: stoppedBy } : {});
+  } catch {
+    stoppedBy?.throwIfAborted();
   }
 }
 
@@ -79,14 +89,22 @@ export class Connection {
         const seconds = failure.retryAfter ?? WAIT_WHEN_BUSY_NAMES_NONE;
         if (seconds * 1000 >= timeLeft.ms) throw failure;
         if (failure.retryAfter !== undefined) next = bodyAfterANamedWait;
-        await wait(seconds * 1000);
+        await waitUnlessStopped(seconds * 1000, timeLeft.stoppedBy);
       }
     }
   }
 
-  ask(path: string, timeLeft: TimeLeft, body?: Uint8Array): Promise<object> {
+  async ask(path: string, timeLeft: TimeLeft, body?: Uint8Array): Promise<object> {
+    const { stoppedBy } = timeLeft;
+    stoppedBy?.throwIfAborted();
     const timeLimit = AbortSignal.timeout(Math.max(0, Math.ceil(timeLeft.ms)));
-    return holdingTheProgramOpen(this.#answer(path, timeLimit, body));
+    const endsAt = stoppedBy ? AbortSignal.any([timeLimit, stoppedBy]) : timeLimit;
+    try {
+      return await holdingTheProgramOpen(this.#answer(path, endsAt, body));
+    } catch (failure) {
+      stoppedBy?.throwIfAborted();
+      throw failure;
+    }
   }
 
   askInTheBackground(path: string, timeLeft: TimeLeft): Promise<object> {

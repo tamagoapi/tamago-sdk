@@ -39,7 +39,7 @@ FILES = {"LICENSE", "README.md", "check", "test-check", ".githooks/pre-push",
          "rust/tests/visits.rs", "examples/rust/get_a_payload.rs", "examples/rust/walk_a_visit.rs",
          "examples/rust/walk_a_utmvc_visit.rs",
          "examples/typescript/payload.mts", "examples/typescript/walk-a-visit.mts",
-         "examples/typescript/walk-a-utmvc-visit.mts",
+         "examples/typescript/walk-a-utmvc-visit.mts", "examples/typescript/walk-a-reese84-visit.mts",
          ".gitignore", "examples/python/payload.py", "examples/python/walk_a_visit.py",
          "examples/python/walk_a_utmvc_visit.py",
          "python/README.md", "python/pyproject.toml", "python/ruff.toml", "python/shared_cases.py",
@@ -58,7 +58,7 @@ FILES |= {"typescript/" + name for name in (
     "src/tamago.ts", "src/visit.ts",
     "test/caller.ts", "test/connection.test.ts", "test/example.test.ts", "test/makes-tamago.ts",
     "test/printing.test.ts", "test/stand-in.ts", "test/to-the-stand-in.ts",
-    "test/utmvc.test.ts", "test/visits.test.ts",
+    "test/utmvc.test.ts", "test/reese84.test.ts", "test/visits.test.ts",
 )}
 SHARED_CASES = {"cases/sensor/" + name + ".json" for name in (
     "busy-again-and-again",

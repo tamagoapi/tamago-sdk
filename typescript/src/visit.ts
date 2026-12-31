@@ -1,8 +1,23 @@
 import { inspect } from "node:util";
 import { NotFoundOnPage } from "./failures.ts";
 import { Page } from "./page.ts";
-import { type SensorRules, sensorRules, type UtmvcRules, utmvcRules } from "./rules.ts";
-import type { SensorFields, SensorPayload, UtmvcFields, UtmvcPayload } from "./tamago.ts";
+import {
+  type Reese84Rules,
+  reese84Rules,
+  type SensorRules,
+  sensorRules,
+  type UtmvcRules,
+  utmvcRules,
+} from "./rules.ts";
+import type {
+  CallOptions,
+  Reese84Fields,
+  Reese84Payload,
+  SensorFields,
+  SensorPayload,
+  UtmvcFields,
+  UtmvcPayload,
+} from "./tamago.ts";
 
 export interface VisitFields {
   protection: "sensor";
@@ -14,6 +29,13 @@ export interface VisitFields {
 
 export interface UtmvcVisitFields {
   protection: "utmvc";
+  pageUrl: string;
+  page: string;
+  userAgent: string;
+}
+
+export interface Reese84VisitFields {
+  protection: "reese84";
   pageUrl: string;
   page: string;
   userAgent: string;
@@ -51,6 +73,51 @@ export class SetCookie {
     this.name = name;
     this.#value = value;
     this.thenFetch = thenFetch;
+  }
+
+  get value(): string {
+    return this.#value;
+  }
+
+  [inspect.custom]() {
+    return { ...this };
+  }
+}
+
+export class Reese84SendPayload {
+  readonly kind = "send_payload";
+  readonly url: string;
+  readonly method: string;
+  readonly contentType = "";
+  readonly #body: string;
+
+  constructor(url: string, method: string, body: string) {
+    this.url = url;
+    this.method = method;
+    this.#body = body;
+  }
+
+  get body(): string {
+    return this.#body;
+  }
+
+  [inspect.custom]() {
+    return { ...this };
+  }
+}
+
+export class Reese84SetCookie {
+  readonly kind = "set_cookie";
+  readonly name: string;
+  readonly domain: string | undefined;
+  readonly renewInSeconds: number | undefined;
+  readonly #value: string;
+
+  constructor(name: string, value: string, domain?: string, renewInSeconds?: number) {
+    this.name = name;
+    this.#value = value;
+    this.domain = domain;
+    this.renewInSeconds = renewInSeconds;
   }
 
   get value(): string {
@@ -192,6 +259,70 @@ export class UtmvcVisit {
     const url = this.#page.addressOf(`${place.path}?${query.join("&")}`);
     if (url === undefined) throw new NotFoundOnPage("payload_request");
     return { url, method };
+  }
+}
+
+type GetsAReese84Payload = (
+  fields: Reese84Fields,
+  options?: CallOptions,
+) => Promise<Reese84Payload>;
+
+export class Reese84Visit {
+  readonly #getsAPayload: GetsAReese84Payload;
+  readonly #rules: Reese84Rules;
+  readonly #fields: { pageUrl: string; userAgent: string; scriptUrl: string };
+  readonly #payloadUrl: string;
+
+  private constructor(
+    getsAPayload: GetsAReese84Payload,
+    served: object,
+    { protection, pageUrl, page, userAgent }: Reese84VisitFields,
+  ) {
+    this.#getsAPayload = getsAPayload;
+    this.#rules = reese84Rules(served, protection);
+    const read = new Page(pageUrl, page);
+    const scriptUrl = read.scriptUrl(this.#rules.script_url);
+    if (scriptUrl === undefined) throw new NotFoundOnPage("script_url");
+    const payloadUrl = read.withTheQuery(scriptUrl, this.#rules.payload_post.url.replace_query);
+    if (payloadUrl === undefined) throw new NotFoundOnPage("payload_post");
+    this.#fields = { pageUrl, userAgent, scriptUrl };
+    this.#payloadUrl = payloadUrl;
+  }
+
+  static start(getsAPayload: GetsAReese84Payload, served: object, fields: Reese84VisitFields) {
+    const visit = new Reese84Visit(getsAPayload, served, fields);
+    const step: FetchScript = { kind: "fetch_script", url: visit.#fields.scriptUrl };
+    return { visit, step };
+  }
+
+  async scriptFetched(script: string, options?: CallOptions): Promise<Reese84SendPayload> {
+    const { payload } = await this.#getsAPayload({ ...this.#fields, script }, options);
+    return new Reese84SendPayload(this.#payloadUrl, this.#rules.payload_post.method, payload);
+  }
+
+  async payloadSent(answer: string): Promise<Reese84SetCookie> {
+    const rule = this.#rules.token_cookie;
+    const held = membersOf(answer);
+    const value = held[rule.value.json_member];
+    const domain = held[rule.domain.json_member];
+    const seconds = held[rule.renew_after_seconds.json_member];
+    const isFilled = (text: unknown): text is string => typeof text === "string" && text !== "";
+    const isATime = (time: unknown): time is number => Number.isFinite(time) && Number(time) >= 0;
+    if (!isFilled(value)) throw new NotFoundOnPage("token_cookie");
+    return new Reese84SetCookie(
+      rule.name,
+      value,
+      isFilled(domain) ? domain : undefined,
+      isATime(seconds) ? seconds : undefined,
+    );
+  }
+}
+
+function membersOf(answer: string): Record<string, unknown> {
+  try {
+    return { ...JSON.parse(answer) };
+  } catch {
+    return {};
   }
 }
 

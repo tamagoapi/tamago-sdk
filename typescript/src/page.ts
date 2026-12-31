@@ -1,33 +1,75 @@
 import { type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes, Parser } from "parse5";
-import { type PageInputsRule, patternIn, type ScriptUrlRule } from "./rules.ts";
+import {
+  type PageInputsRule,
+  patternIn,
+  type Reese84ScriptUrlRule,
+  type ReplaceQueryRule,
+  type ScriptUrlRule,
+} from "./rules.ts";
 
 type Attributes = Map<string, string>;
+type AnyScriptUrlRule = ScriptUrlRule | Reese84ScriptUrlRule;
+type OneScriptUrlRule = Exclude<AnyScriptUrlRule, { find: "first_of" }>;
 
 export class Page {
   readonly #url: string;
   readonly #scripts: Attributes[] = [];
+  readonly #scriptTexts: string[] = [];
   readonly #inputs: Attributes[] = [];
 
   constructor(url: string, page: string) {
     this.#url = url;
     for (const element of elementsOf(ParserThatReopensNothing.parse<DefaultTreeAdapterMap>(page))) {
       const attributes = new Map(element.attrs.map(({ name, value }) => [name, value]));
-      if (element.tagName === "script") this.#scripts.push(attributes);
+      if (element.tagName === "script") {
+        this.#scripts.push(attributes);
+        if (!attributes.has("src")) this.#scriptTexts.push(textIn(element));
+      }
       if (element.tagName === "input") this.#inputs.push(attributes);
     }
   }
 
-  scriptUrl(rule: ScriptUrlRule): string | undefined {
+  scriptUrl(rule: AnyScriptUrlRule): string | undefined {
+    if (rule.find === "first_of") {
+      for (const alternative of rule.alternatives) {
+        const found = this.scriptUrl(alternative);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    }
+    const place = this.#lastThatFits(rule);
+    return place === undefined ? undefined : this.addressOf(place);
+  }
+
+  #lastThatFits(rule: OneScriptUrlRule): string | undefined {
+    if (rule.find === "script_text_between") {
+      const fits = patternIn(rule.value_matches);
+      return this.#scriptTexts
+        .flatMap((text) => [...between(text, rule.before, rule.after)])
+        .findLast((value) => fits.test(value));
+    }
     const fits = patternIn(rule.src_matches);
-    const src = this.#scripts
-      .filter((script) => script.get("type") === rule.type)
+    const counts =
+      rule.find === "script_src"
+        ? (script: Attributes) => script.get("type") === rule.type
+        : (script: Attributes) =>
+            !script.has("type") && [...(script.get("src") ?? "")].length === rule.src_length;
+    return this.#scripts
+      .filter(counts)
       .map((script) => script.get("src"))
       .findLast((src) => src !== undefined && fits.test(src));
-    return src === undefined ? undefined : this.addressOf(src);
   }
 
   addressOf(place: string): string | undefined {
     return URL.parse(place, this.#url)?.href;
+  }
+
+  withTheQuery(scriptUrl: string, query: ReplaceQueryRule): string | undefined {
+    const host = URL.parse(this.#url)?.host;
+    if (!host) return undefined;
+    const address = new URL(scriptUrl);
+    address.search = query.map(({ name }) => `${name}=${host}`).join("&");
+    return address.href;
   }
 
   inputLists(rule: PageInputsRule): { now: string; later: string } {
@@ -50,6 +92,21 @@ function* elementsOf(page: DefaultTreeAdapterTypes.Document) {
     if ("childNodes" in node) {
       for (const child of node.childNodes.toReversed()) next.push(child);
     }
+  }
+}
+
+const textIn = (element: DefaultTreeAdapterTypes.Element): string =>
+  element.childNodes.map((node) => ("value" in node ? node.value : "")).join("");
+
+function* between(text: string, before: string, after: string) {
+  let end = 0;
+  for (;;) {
+    const found = text.indexOf(before, end);
+    if (found === -1) return;
+    const start = found + before.length;
+    end = text.indexOf(after, start);
+    if (end === -1) return;
+    yield text.slice(start, end);
   }
 }
 
