@@ -11,7 +11,7 @@ walks a whole visit.
 | [Python](python/README.md) | `pip install tamagoapi` |
 | [TypeScript and JavaScript](typescript/README.md) | `npm install tamagoapi` |
 
-Version 0.1.0 covers sensor only. The other protections follow in later versions.
+Version 0.1.1 covers sensor only. The other protections follow in later versions.
 [NAMES.md](NAMES.md) lists what you call
 and each failure, the same in all four languages.
 

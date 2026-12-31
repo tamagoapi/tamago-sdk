@@ -7,7 +7,7 @@ last payload, or get one payload with one call.
 cargo add tamagoapi
 ```
 
-Version 0.1.0 covers sensor only. The other protections follow in later versions.
+Version 0.1.1 covers sensor only. The other protections follow in later versions.
 Tested on Rust 1.101.0, the newest stable version, and used with `tokio`.
 The examples also need `cargo add tokio --features macros,rt-multi-thread`, and
 the first one `cargo add reqwest`.
