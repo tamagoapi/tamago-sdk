@@ -36,6 +36,7 @@ class StandIn:
     slow: set[str] = field(default_factory=set)
     waits: dict[str, float] = field(default_factory=dict)
     answers: dict[str, tuple[int, bytes]] = field(default_factory=dict)
+    retry_after: str = "60"
 
     def calls(self):
         return [request for request in self.requests if "rules" not in request.path]
@@ -66,7 +67,7 @@ class StandIn:
         kept = [
             (b"content-type", b"application/json"),
             (b"set-cookie", b"made-up=1; Path=/"),
-            (b"retry-after", b"60"),
+            (b"retry-after", self.retry_after.encode()),
             (b"location", b"/v1/usage"),
         ]
         await send({"type": "http.response.start", "status": status, "headers": kept})
@@ -80,6 +81,10 @@ class StandIn:
             return 200, json.dumps({"payload": f"payload for {page}", "context": page}).encode()
         if path == "/v1/utmvc":
             return 200, b'{"payload": "made-up utmvc payload"}'
+        if path == "/v1/reese84":
+            return 200, b'{"payload": "made-up reese84 payload"}'
+        if path == "/v1/preload":
+            return 200, b'{"ready": true}'
         return 200, b'{"form": 1, "protections": {}}'
 
 
@@ -141,6 +146,11 @@ def made_up_rules():
 @pytest.fixture
 def made_up_utmvc_rules():
     return made_up_rules_of("utmvc")
+
+
+@pytest.fixture
+def made_up_reese84_rules():
+    return made_up_rules_of("reese84")
 
 
 @pytest.fixture

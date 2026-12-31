@@ -26,7 +26,8 @@ def handed_back(failure):
 
 def given(result):
     if dataclasses.is_dataclass(result):
-        named = {"step": words(result)} if isinstance(result, tamagoapi.Step) else {}
+        step = words(result).removeprefix("reese84")
+        named = {"step": step} if isinstance(result, tamagoapi.Step) else {}
         return named | dataclasses.asdict(result)
     return result or {}
 
@@ -61,8 +62,9 @@ def main():
                 case "start_visit":
                     visit, result = tamago.start_visit(**call["with"])
                 case "script_fetched" | "payload_sent" as name:
-                    cookies = as_the_sdk_takes_it(call["with"].pop("cookies"))
-                    result = getattr(visit, name)(**call["with"], cookies=cookies)
+                    if "cookies" in call["with"]:
+                        call["with"]["cookies"] = as_the_sdk_takes_it(call["with"]["cookies"])
+                    result = getattr(visit, name)(**call["with"])
                 case name:
                     result = getattr(tamago, name)(**call["with"])
         except tamagoapi.Failure as failure:

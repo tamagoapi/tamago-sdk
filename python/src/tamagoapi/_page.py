@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from html.parser import HTMLParser
 
 import httpx
@@ -24,6 +25,8 @@ class Page(HTMLParser):
         super().__init__()
         self._url = url
         self._found = {"script": [], "input": []}
+        self._script_texts = []
+        self._open_script = None
         self._open_templates = 0
         self.feed(page)
         self.close()
@@ -34,19 +37,48 @@ class Page(HTMLParser):
         if tag in self._found and (tag != "input" or self._open_templates == 0):
             first_counts = {name: value or "" for name, value in reversed(attrs)}
             self._found[tag].append(first_counts)
+            if tag == "script" and "src" not in first_counts:
+                self._open_script = []
+                self._script_texts.append(self._open_script)
+
+    def handle_data(self, data: str) -> None:
+        if self._open_script is not None:
+            self._open_script.append(data)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "template" and self._open_templates:
             self._open_templates -= 1
+        if tag == "script":
+            self._open_script = None
 
     def script_url(self, rule: dict) -> str | None:
+        if rule["find"] == "first_of":
+            found = map(self.script_url, rule["alternatives"])
+            return next((address for address in found if address is not None), None)
+        places = self._places_that_fit(rule)
+        return self.address_of(places[-1].strip(" \t\n\f\r")) if places else None
+
+    def _places_that_fit(self, rule: dict) -> list[str]:
+        if rule["find"] == "script_text_between":
+            fits = pattern(rule["value_matches"])
+            texts = map("".join, self._script_texts)
+            between = (_between(text, rule["before"], rule["after"]) for text in texts)
+            return [value for values in between for value in values if fits.search(value)]
         fits = pattern(rule["src_matches"])
-        addresses = [
-            script["src"]
-            for script in self._found["script"]
-            if script.get("type") == rule["type"] and "src" in script and fits.search(script["src"])
-        ]
-        return self.address_of(addresses[-1].strip(" \t\n\f\r")) if addresses else None
+        with_an_address = [script for script in self._found["script"] if "src" in script]
+        if rule["find"] == "script_src_without_type":
+            places = [script["src"] for script in with_an_address if "type" not in script]
+            return [src for src in places if len(src) == rule["src_length"] and fits.search(src)]
+        places = [script["src"] for script in with_an_address if script.get("type") == rule["type"]]
+        return [src for src in places if fits.search(src)]
+
+    def script_url_with_the_query(self, script_url: str, query: list[dict]) -> str | None:
+        """Puts the page's host under each name of `query`, in place of the query it has."""
+        host = httpx.URL(self._url).netloc.decode()
+        if not host:
+            return None
+        asked = "&".join(f"{part['name']}={host}" for part in query)
+        return str(httpx.URL(script_url).copy_with(query=asked.encode() or None))
 
     def address_of(self, place: str) -> str | None:
         try:
@@ -63,6 +95,16 @@ class Page(HTMLParser):
             if addition["page_url"] == self._url
         )
         return now, added + now
+
+
+def _between(text: str, before: str, after: str) -> Iterator[str]:
+    end = 0
+    while (found := text.find(before, end)) != -1:
+        start = found + len(before)
+        end = text.find(after, start)
+        if end == -1:
+            return
+        yield text[start:end]
 
 
 def _entry(given: dict[str, str], rule: dict) -> str:

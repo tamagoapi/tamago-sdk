@@ -5,6 +5,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from types import FunctionType
 
 import httpx
 
@@ -58,9 +59,19 @@ class _AnyNames:
     each: object
 
 
-@dataclass(frozen=True, slots=True)
-class _OneOf:
-    shapes: tuple[object, ...]
+def _one_of(*shapes: object) -> Callable[[object], bool]:
+    return lambda rule: any(_fits(rule, each) for each in shapes)
+
+
+def _filled(rule: object) -> bool:
+    return isinstance(rule, str) and rule != ""
+
+
+def _a_pattern(rule: object) -> bool:
+    try:
+        return isinstance(rule, str) and bool(pattern(rule))
+    except re.error:
+        return False
 
 
 _KINDS = {
@@ -73,11 +84,17 @@ _KINDS = {
     "set_cookie",
     "get",
     "no_sign",
+    "first_of",
+    "script_text_between",
+    "script_src_without_type",
+    "post_payload_as_json",
+    "cookie_from_json_answer",
+    "json_answer_has",
 }
 _SCRIPT_URL = {
     "find": "script_src",
     "type": str,
-    "src_matches": str,
+    "src_matches": _a_pattern,
     "take": "last",
     "resolve_against": "page_url",
 }
@@ -138,16 +155,61 @@ _UTMVC = {
             "resolve_against": "page_url",
             "path": str,
             "query": [
-                _OneOf(
-                    (
-                        {"name": str, "value": str},
-                        {"name": str, "make": "javascript_math_random"},
-                    )
+                _one_of(
+                    {"name": str, "value": str},
+                    {"name": str, "make": "javascript_math_random"},
                 )
             ],
         },
     },
     "visit_done": {"find": "no_sign"},
+}
+_SCRIPT_URLS = (
+    _SCRIPT_URL,
+    {
+        "find": "script_text_between",
+        "before": _filled,
+        "after": _filled,
+        "value_matches": _a_pattern,
+        "take": "last",
+        "resolve_against": "page_url",
+    },
+    {
+        "find": "script_src_without_type",
+        "src_matches": _a_pattern,
+        "src_length": int,
+        "take": "last",
+        "resolve_against": "page_url",
+    },
+)
+_REESE84 = {
+    "script_url": _one_of(
+        *_SCRIPT_URLS, {"find": "first_of", "alternatives": [_one_of(*_SCRIPT_URLS)]}
+    ),
+    "payload_post": {
+        "find": "post_payload_as_json",
+        "url": {
+            "rule": "script_url",
+            "replace_query": [{"name": str, "host_of": "page_url"}],
+        },
+        "method": str,
+        "body": {"from": "payload"},
+    },
+    "token_cookie": {
+        "find": "cookie_from_json_answer",
+        "answer_to": {"rule": "payload_post"},
+        "name": str,
+        "value": {"json_member": str},
+        "domain": {"json_member": str},
+        "path": str,
+        "renew_after_seconds": {"json_member": str},
+    },
+    "visit_done": {
+        "find": "json_answer_has",
+        "answer_to": {"rule": "payload_post"},
+        "json_member": str,
+        "ask_again_after_seconds": {"json_member": str},
+    },
 }
 
 
@@ -159,14 +221,16 @@ def utmvc_rules(served: dict, protection: str) -> dict:
     return _rules_of(served, protection, _UTMVC)
 
 
+def reese84_rules(served: dict, protection: str) -> dict:
+    return _rules_of(served, protection, _REESE84)
+
+
 def _rules_of(served: dict, protection: str, shape: dict) -> dict:
     """Gives the rules of a protection, once this version can read every one of them."""
     if _fits(served, {"form": 1, "protections": {protection: shape}}):
         rules = served["protections"][protection]
-        with suppress(re.error):
-            pattern(rules["script_url"]["src_matches"])
-            if _knows_every_kind(rules):
-                return rules
+        if _knows_every_kind(rules):
+            return rules
     raise UpdateTheSdk
 
 
@@ -187,8 +251,8 @@ def _fits(rule: object, shape: object) -> bool:
             return isinstance(rule, list) and all(_fits(inner, each) for inner in rule)
         case _AnyNames(each):
             return isinstance(rule, dict) and all(_fits(inner, each) for inner in rule.values())
-        case _OneOf(shapes):
-            return any(_fits(rule, each) for each in shapes)
+        case FunctionType():
+            return shape(rule)
         case type():
             return type(rule) is shape
     return type(rule) is type(shape) and rule == shape

@@ -1,4 +1,5 @@
 import json
+import math
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -7,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from ._failures import NotFoundOnPage
 from ._page import Page
-from ._rules import sensor_rules, utmvc_rules
+from ._rules import reese84_rules, sensor_rules, utmvc_rules
 
 if TYPE_CHECKING:
     from ._tamago import Tamago
@@ -52,7 +53,20 @@ class SetCookie:
     then_fetch: ThenFetch
 
 
-Step = FetchScript | SendPayload | SetCookie | Done
+@dataclass(frozen=True, slots=True)
+class Reese84SetCookie:
+    """Set this cookie for `domain`. After `renew_in_seconds`, the site wants a new one.
+
+    Either is `None` when the site's answer does not say it.
+    """
+
+    name: str
+    value: str = field(repr=False)
+    domain: str | None
+    renew_in_seconds: float | None
+
+
+Step = FetchScript | SendPayload | SetCookie | Reese84SetCookie | Done
 
 
 class Visit:
@@ -162,6 +176,64 @@ class UtmvcVisit:
         if url is None:
             raise NotFoundOnPage("payload_request")
         return ThenFetch(url, rule["method"])
+
+
+class Reese84Visit:
+    """Tells you each next step. You make every request to the site yourself."""
+
+    def __init__(
+        self,
+        tamago: "Tamago",
+        served: dict,
+        *,
+        protection: str,
+        page_url: str,
+        page: str,
+        user_agent: str,
+    ) -> None:
+        self._tamago = tamago
+        self._rules = reese84_rules(served, protection)
+        read = Page(page_url, page)
+        script_url = read.script_url(self._rules["script_url"])
+        if script_url is None:
+            raise NotFoundOnPage("script_url")
+        query = self._rules["payload_post"]["url"]["replace_query"]
+        payload_url = read.script_url_with_the_query(script_url, query)
+        if payload_url is None:
+            raise NotFoundOnPage("payload_post")
+        self.script_url = script_url
+        self._payload_url = payload_url
+        self._fields = {"page_url": page_url, "user_agent": user_agent, "script_url": script_url}
+
+    def script_fetched(self, script: str) -> SendPayload:
+        """Hand over the script."""
+        answer = self._tamago.reese84(**self._fields, script=script)
+        method = self._rules["payload_post"]["method"]
+        return SendPayload(self._payload_url, method, "", answer.payload)
+
+    def payload_sent(self, answer: str) -> Reese84SetCookie:
+        """Hand over the body of the site's answer. This uses none of your requests."""
+        rule = self._rules["token_cookie"]
+        held = _json_object(answer)
+        value, domain, seconds = (
+            held.get(rule[part]["json_member"])
+            for part in ("value", "domain", "renew_after_seconds")
+        )
+        if not isinstance(value, str) or not value:
+            raise NotFoundOnPage("token_cookie")
+        if not isinstance(domain, str) or not domain:
+            domain = None
+        if type(seconds) not in (int, float) or not 0 <= seconds < math.inf:
+            seconds = None
+        return Reese84SetCookie(rule["name"], value, domain, seconds)
+
+
+def _json_object(text: str) -> dict:
+    try:
+        held = json.loads(text)
+    except (ValueError, RecursionError):
+        return {}
+    return held if isinstance(held, dict) else {}
 
 
 def _javascript_math_random() -> str:
