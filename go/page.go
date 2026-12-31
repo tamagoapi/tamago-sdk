@@ -3,6 +3,7 @@ package tamagoapi
 import (
 	"iter"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,48 @@ import (
 
 	"golang.org/x/net/html"
 )
+
+const (
+	mostFormattingInAttributes  = 20
+	endsAPictureAndHoldsNothing = "<meta>"
+)
+
+var (
+	formatting            = strings.Fields("a b big code em font i nobr s small strike strong tt u")
+	startOfAFormattingTag = regexp.MustCompile(`(?i)<((?:` + strings.Join(formatting, "|") + `)[\s/>])`)
+)
+
+func parsePage(page string) (*html.Node, error) {
+	return html.Parse(strings.NewReader(withoutFormatting(page)))
+}
+
+func withoutFormatting(page string) string {
+	var kept strings.Builder
+	inAttributes := 0
+	tokens := html.NewTokenizer(strings.NewReader(page))
+	for kind := tokens.Next(); kind != html.ErrorToken; kind = tokens.Next() {
+		raw := tokens.Raw()
+		tagName, _ := tokens.TagName()
+		name := string(tagName)
+		if slices.Contains(formatting, name) {
+			if kind == html.EndTagToken || name == "a" || name == "font" {
+				kept.WriteByte(' ')
+			} else {
+				kept.WriteString(endsAPictureAndHoldsNothing)
+			}
+			continue
+		}
+		if name == "input" || name == "script" {
+			inAttributes += len(startOfAFormattingTag.FindAllIndex(raw, -1))
+			if inAttributes <= mostFormattingInAttributes {
+				kept.Write(raw)
+				continue
+			}
+		}
+		kept.Write(startOfAFormattingTag.ReplaceAll(raw, []byte("< $1")))
+	}
+	return kept.String()
+}
 
 func (r *sensorRules) scriptURL(page *html.Node, pageURL string) (string, bool) {
 	var last string

@@ -1,4 +1,4 @@
-import { type DefaultTreeAdapterTypes, parse } from "parse5";
+import { type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes, Parser } from "parse5";
 import { type PageInputsRule, patternIn, type ScriptUrlRule } from "./rules.ts";
 
 type Attributes = Map<string, string>;
@@ -10,7 +10,7 @@ export class Page {
 
   constructor(url: string, page: string) {
     this.#url = url;
-    for (const element of elementsOf(parse(page))) {
+    for (const element of elementsOf(ParserThatReopensNothing.parse<DefaultTreeAdapterMap>(page))) {
       const attributes = new Map(element.attrs.map(({ name, value }) => [name, value]));
       if (element.tagName === "script") this.#scripts.push(attributes);
       if (element.tagName === "input") this.#inputs.push(attributes);
@@ -33,6 +33,10 @@ export class Page {
       .map((addition) => addition.prepend);
     return { now, later: added.join("") + now };
   }
+}
+
+class ParserThatReopensNothing extends Parser<DefaultTreeAdapterMap> {
+  override _reconstructActiveFormattingElements(): void {}
 }
 
 function* elementsOf(page: DefaultTreeAdapterTypes.Document) {

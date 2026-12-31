@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-
-	"golang.org/x/net/html"
 )
 
 type VisitRequest struct {
@@ -82,7 +80,7 @@ func (t *Tamago) StartVisit(ctx context.Context, request VisitRequest) (*Visit, 
 	if held.sensor == nil || request.Protection != "sensor" {
 		return nil, nil, &UpdateTheSDK{}
 	}
-	page, err := html.Parse(strings.NewReader(request.Page))
+	page, err := parsePage(request.Page)
 	if err != nil {
 		return nil, nil, &NotFoundOnPage{Missing: "script_url"}
 	}

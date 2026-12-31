@@ -308,6 +308,18 @@ test("an input is read as a browser reads it", async (t) => {
   }
 });
 
+test("a page that reopens many tags does not hold the caller", async (t) => {
+  const { tamago, calls } = await begin(t);
+  const different = Array.from({ length: 240 }, (_, id) => `<b id=${id}>`).join("");
+  const page = `<p>${different}${"<p>x".repeat(32_000)}${SCRIPT}<input type=color>`;
+  const started = performance.now();
+  const { visit } = await start(tamago, { page });
+  const held = performance.now() - started;
+  assert.ok(held < 5000, `held for ${held} ms`);
+  await visit.scriptFetched("1;", COOKIES);
+  assert.equal(calls[0]?.fields.page_inputs, "11,-17,18,20,-21,-22,24;");
+});
+
 test("a type the rules leave out counts for nothing, also when it has a number", async (t) => {
   const { tamago, calls } = await begin(t, changed(`${INPUTS}/omit_types`, ["color"]));
   const { visit } = await start(tamago, { page: `${SCRIPT}<input type=color>` });

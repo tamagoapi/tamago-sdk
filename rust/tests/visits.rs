@@ -419,6 +419,19 @@ async fn a_nested_page_with_end_tags_that_close_nothing_does_not_hold_start_visi
     start_visit_does_not_hold_the_caller(&(nested + SCRIPT_AND_INPUTS)).await;
 }
 
+fn page_that_reopens_many_tags() -> String {
+    let different: String = (0..240).map(|id| format!("<b id={id}>")).collect();
+    "<p>".to_owned() + &different + &"<p>x".repeat(32_000)
+}
+
+#[tokio::test]
+async fn a_page_that_reopens_many_tags_does_not_hold_start_visit() {
+    let expected = page_inputs_read_from(SCRIPT_AND_INPUTS).await;
+    let page = page_that_reopens_many_tags() + SCRIPT_AND_INPUTS;
+    start_visit_does_not_hold_the_caller(&page).await;
+    assert_eq!(page_inputs_read_from(&page).await, expected);
+}
+
 #[tokio::test]
 async fn an_ordinary_large_page_does_not_hold_start_visit() {
     let large = "<p>ordinary</p>".repeat(20_000);
