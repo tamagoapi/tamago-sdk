@@ -102,7 +102,8 @@ async fn ask_the_site(
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
 - `payload_sent` asks for the next payload unless the visit is done. At your limit,
-  ask `is_done` first: it uses none of your requests.
+  ask `is_done` first: it uses none of your requests. Version 0.1.0 does not
+  have it.
 - After a failure, you can make the same call on the visit again.
 - Keep a `_` arm in your `match`, because a later version can add a step.
 

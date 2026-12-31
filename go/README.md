@@ -125,7 +125,8 @@ func askTheSite(ctx context.Context, site *http.Client, method, address, content
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `mostPayloads` does here.
 - `PayloadSent` asks for the next payload unless the visit is done. At your limit,
-  ask `IsDone` first: it uses none of your requests.
+  ask `IsDone` first: it uses none of your requests. Version 0.1.0 does not
+  have it.
 - After a failure, you can make the same call on the visit again.
 - Keep the `default` in your `switch`, because a later version can add a step.
 - One visit is for one caller at a time.

@@ -62,7 +62,8 @@ print(f"The visit is done after {payloads} payloads.")
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
 - `payload_sent` asks for the next payload unless the visit is done. At your limit,
-  ask `is_done` first: it uses none of your requests.
+  ask `is_done` first: it uses none of your requests. Version 0.1.0 does not
+  have it.
 - `cookies` is any mapping from a name to a value, such as a `dict`.
 - After a failure, you can make the same call on the visit again.
 - The SDK asks Tamago for the page-parsing rules when you make `Tamago`, and

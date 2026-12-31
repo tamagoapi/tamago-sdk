@@ -81,7 +81,8 @@ console.log(`The visit is done after ${payloads} payloads.`);
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
 - `payloadSent` asks for the next payload unless the visit is done. At your limit,
-  ask `isDone` first: it uses none of your requests.
+  ask `isDone` first: it uses none of your requests. Version 0.1.0 does not
+  have it.
 - `cookies` is a plain object with the value of each cookie under its name.
 - After a failure, you can make the same call on the visit again.
 - The SDK asks Tamago for the page-parsing rules when you make `Tamago`, and
