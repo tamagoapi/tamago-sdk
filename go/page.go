@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 )
@@ -55,12 +56,18 @@ func withoutFormatting(page string) string {
 }
 
 func (r *scriptURLRule) address(page *html.Node, pageURL string) (string, bool) {
+	if r.Find == "first_of" {
+		for _, alternative := range r.Alternatives {
+			if address, found := alternative.address(page, pageURL); found {
+				return address, true
+			}
+		}
+		return "", false
+	}
 	var last string
 	for script := range elementsNamed("script", page) {
-		kind, hasKind := attribute(script, "type")
-		source, hasSource := attribute(script, "src")
-		if hasKind && kind == r.Type && hasSource && r.SrcMatches.MatchString(source) {
-			last = source
+		if found := r.lastIn(script); found != "" {
+			last = found
 		}
 	}
 	base, err := url.Parse(pageURL)
@@ -72,6 +79,35 @@ func (r *scriptURLRule) address(page *html.Node, pageURL string) (string, bool) 
 		return "", false
 	}
 	return address.String(), true
+}
+
+func (r *scriptURLRule) lastIn(script *html.Node) string {
+	kind, hasKind := attribute(script, "type")
+	source, hasSource := attribute(script, "src")
+	switch {
+	case r.Find == "script_text_between" && !hasSource && script.FirstChild != nil:
+		return r.lastBetween(script.FirstChild.Data)
+	case r.Find == "script_src" && hasKind && kind == r.Type && hasSource && r.SrcMatches.MatchString(source):
+		return source
+	case r.Find == "script_src_without_type" && !hasKind && utf8.RuneCountInString(source) == r.SrcLength && r.SrcMatches.MatchString(source):
+		return source
+	}
+	return ""
+}
+
+func (r *scriptURLRule) lastBetween(text string) string {
+	var last string
+	for {
+		_, startsHere, found := strings.Cut(text, r.Before)
+		length := strings.Index(startsHere, r.After)
+		if !found || length < 0 {
+			return last
+		}
+		if between := startsHere[:length]; r.ValueMatches.MatchString(between) {
+			last = between
+		}
+		text = startsHere[length:]
+	}
 }
 
 func (r *pageInputsRule) lists(page *html.Node, pageURL string) (now, later string) {

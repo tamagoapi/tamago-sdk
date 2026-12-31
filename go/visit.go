@@ -37,9 +37,11 @@ type SendPayload struct {
 }
 
 type SetCookie struct {
-	Name      string
-	Value     string
-	ThenFetch *ThenFetch
+	Name           string
+	Value          string
+	ThenFetch      *ThenFetch
+	Domain         string
+	RenewInSeconds int64
 }
 
 type ThenFetch struct {
@@ -66,6 +68,8 @@ type Visit struct {
 	client          func() *client
 	rules           *sensorRules
 	utmvc           *utmvcRules
+	reese84         *reese84Rules
+	reese84Done     bool
 	pageURL         string
 	userAgent       string
 	ip              string
@@ -103,6 +107,8 @@ func (t *Tamago) StartVisit(ctx context.Context, request VisitRequest) (*Visit, 
 		visit.rules, rule = held.sensor, &held.sensor.ScriptURL
 	case request.Protection == "utmvc" && held.utmvc != nil:
 		visit.utmvc, rule = held.utmvc, &held.utmvc.ScriptURL
+	case request.Protection == "reese84" && held.reese84 != nil:
+		visit.reese84, rule = held.reese84, &held.reese84.ScriptURL
 	default:
 		return nil, nil, &UpdateTheSDK{}
 	}
@@ -125,6 +131,9 @@ func (v *Visit) ScriptFetched(ctx context.Context, script string, cookies map[st
 	if v.utmvc != nil {
 		return nil, errors.New("tamagoapi: a utmvc visit needs the cookies in the order you hold them: call ScriptFetchedInOrder")
 	}
+	if v.reese84 != nil {
+		return v.sendReese84Payload(ctx, script)
+	}
 	return v.sendPayload(ctx, cookies, sentSensorRequest{
 		SensorRequest:   SensorRequest{ScriptURL: v.scriptURL, Script: script},
 		PageInputs:      &v.pageInputs,
@@ -144,6 +153,9 @@ func (v *Visit) ScriptFetchedInOrder(ctx context.Context, script string, cookies
 }
 
 func (v *Visit) PayloadSent(ctx context.Context, cookies map[string]string) (Step, error) {
+	if v.reese84 != nil {
+		return nil, errors.New("tamagoapi: a reese84 visit needs the site's answer to the payload: call PayloadSentWithAnswer")
+	}
 	if v.IsDone(cookies) {
 		return Done{}, nil
 	}
@@ -151,6 +163,9 @@ func (v *Visit) PayloadSent(ctx context.Context, cookies map[string]string) (Ste
 }
 
 func (v *Visit) IsDone(cookies map[string]string) bool {
+	if v.reese84 != nil {
+		return v.reese84Done
+	}
 	return v.utmvc != nil || strings.Contains(cookies[v.rules.VisitDone.Name], v.rules.VisitDone.Text)
 }
 

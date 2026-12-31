@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"math/big"
@@ -20,15 +21,18 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 const (
-	tamagosName = "api.tamagoapi.com"
-	sitesName   = "www.example.com"
-	rules       = "../../cases/sensor/rules/made-up.json"
-	utmvcRules  = "../../cases/utmvc/rules/made-up.json"
-	page        = `<input type="color"><script type="application/made-up" src="/made-up/script.js"></script>`
-	aPayload    = `{"payload":"made-up payload 1","context":"made-up visit context 1"}`
+	tamagosName  = "api.tamagoapi.com"
+	sitesName    = "www.example.com"
+	rules        = "../../cases/sensor/rules/made-up.json"
+	utmvcRules   = "../../cases/utmvc/rules/made-up.json"
+	reese84Rules = "../../cases/reese84/rules/made-up.json"
+	page         = `<input type="color"><script type="application/made-up" src="/made-up/script.js"></script>`
+	aPayload     = `{"payload":"made-up payload 1","context":"made-up visit context 1"}`
 )
 
 func TestThePayloadExampleGetsAPayload(t *testing.T) {
@@ -121,6 +125,41 @@ func TestTheUtmvcExampleSetsTheCookieAndMakesTheRequestThatCarriesIt(t *testing.
 	}
 }
 
+func TestTheReese84ExamplePreloadsTheScriptSetsTheCookieAndRenewsItOnce(t *testing.T) {
+	t.Parallel()
+	var seen []string
+	said, counted, err := runExample(t, "reese84", http.StatusOK, `{"payload":"made-up payload"}`, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if _, typed := r.Header["Content-Type"]; typed || !strings.HasPrefix(r.UserAgent(), "Mozilla/5.0 ") {
+			http.Error(w, "This is not the caller.", http.StatusForbidden)
+			return
+		}
+		seen = append(seen, strings.TrimSpace(strings.Join([]string{r.Method, r.URL.String(), r.Header.Get("cookie"), string(body)}, " ")))
+		switch {
+		case r.URL.Path == "/":
+			_, _ = io.WriteString(w, `<script>madeUpAddress = '/made-up/one?made=up'</script>`)
+		case r.Method == http.MethodGet:
+			_, _ = io.WriteString(w, "var madeUpReese84Script = 1;")
+		default:
+			_, _ = io.WriteString(w, `{"made_up_value":"made-up-token","made_up_domain":"example.com","made_up_seconds":1}`)
+		}
+	})
+	if err != nil || said != "The cookie is set. Its renewal is due in 1 s.\nThe cookie is renewed.\n" {
+		t.Fatalf("it ends with %v and says %q", err, said)
+	}
+	if expected := []string{
+		"GET /", "GET /made-up/one?made=up",
+		"GET /", "GET /made-up/one?made=up", "POST /made-up/one?made=www.example.com  made-up payload",
+		"GET / made_up_cookie=made-up-token", "GET /made-up/one?made=up made_up_cookie=made-up-token",
+		"POST /made-up/one?made=www.example.com made_up_cookie=made-up-token made-up payload",
+	}; !slices.Equal(seen, expected) {
+		t.Errorf("the site was asked for %q", seen)
+	}
+	if counted != 2 {
+		t.Errorf("Tamago was asked for %d payloads", counted)
+	}
+}
+
 type standInSite struct {
 	payloadsUntilDone int
 	seen              []string
@@ -150,7 +189,7 @@ func TestTheFrontPageShowsTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"payload/main.go", "visit/main.go", "utmvc/main.go"} {
+	for _, name := range []string{"payload/main.go", "visit/main.go", "utmvc/main.go", "reese84/main.go"} {
 		example, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -169,17 +208,27 @@ func runExample(t *testing.T, name string, status int, answer string, site http.
 		t.Fatalf("it does not build: %v\n%s", err, said)
 	}
 	certificate, trusted := certificateForBoth(t, folder)
-	var counted atomic.Int32
+	var counted, preloaded atomic.Int32
 	tamago := startServer(t, certificate, func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != tamagosName || r.Header.Get("x-api-key") != "made-up API key" {
 			t.Errorf("%s was asked with the API key %q", r.Host, r.Header.Get("x-api-key"))
 		}
 		if r.URL.Path == "/v1/page-parsing-rules" {
-			if name == "utmvc" {
+			switch name {
+			case "utmvc":
 				http.ServeFile(w, r, utmvcRules)
-				return
+			case "reese84":
+				http.ServeFile(w, r, reese84Rules)
+			default:
+				http.ServeFile(w, r, rules)
 			}
-			http.ServeFile(w, r, rules)
+			return
+		}
+		if r.URL.Path == "/v1/preload" {
+			if asked := squeezedIn(t, r); asked["protection"] == name && asked["script"] == "var madeUpReese84Script = 1;" {
+				preloaded.Add(1)
+			}
+			_, _ = io.WriteString(w, `{"ready":true}`)
 			return
 		}
 		counted.Add(1)
@@ -196,7 +245,25 @@ func runExample(t *testing.T, name string, status int, answer string, site http.
 	example.Env = append(os.Environ(), "TAMAGO_API_KEY=made-up API key", "SSL_CERT_FILE="+trusted,
 		"HTTPS_PROXY="+way.URL, "https_proxy="+way.URL, "NO_PROXY=", "no_proxy=")
 	said, err := example.CombinedOutput()
+	if preloads := preloaded.Load(); name == "reese84" && preloads != 1 {
+		t.Errorf("the script was preloaded %d times", preloads)
+	}
 	return string(said), counted.Load(), err
+}
+
+func squeezedIn(t *testing.T, r *http.Request) map[string]string {
+	t.Helper()
+	reader, err := zstd.NewReader(r.Body)
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	defer reader.Close()
+	var asked map[string]string
+	if err := json.NewDecoder(reader).Decode(&asked); err != nil {
+		t.Error(err)
+	}
+	return asked
 }
 
 func startServer(t *testing.T, certificate tls.Certificate, answers http.HandlerFunc) string {

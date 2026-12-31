@@ -2,9 +2,6 @@ package tamagoapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -24,7 +21,7 @@ func Address(address string) Option {
 }
 
 func TimeLimit(limit time.Duration) Option {
-	return func(s *settings.Settings) { s.TimeLimit = limit }
+	return func(s *settings.Settings) { s.TimeLimit, s.TimeLimitOfReese84 = limit, limit }
 }
 
 func NewTamago(apiKey string, options ...Option) *Tamago {
@@ -80,16 +77,14 @@ func (c *client) sensor(ctx context.Context, request sentSensorRequest) (SensorA
 	ctx, cancel := context.WithTimeout(ctx, c.TimeLimit)
 	defer cancel()
 	var answer SensorAnswer
-	hashed := request
+	var whole any
 	if request.Script != "" {
-		sum := sha256.Sum256([]byte(request.Script))
-		hashed.Script, hashed.ScriptHash = "", hex.EncodeToString(sum[:])
+		withTheScript := request
+		withTheScript.ScriptHash = ""
+		whole = withTheScript
+		request.Script, request.ScriptHash = "", scriptHash(request.Script)
 	}
-	err := c.ask(ctx, "POST", "/v1/sensor", hashed, hashed, &answer)
-	if _, asked := errors.AsType[*SendTheWholeScript](err); asked && request.Script != "" {
-		request.ScriptHash = ""
-		err = c.ask(ctx, "POST", "/v1/sensor", request, hashed, &answer)
-	}
+	err := c.askWithTheScriptHashFirst(ctx, "/v1/sensor", request, whole, &answer)
 	return answer, err
 }
 
@@ -110,7 +105,11 @@ type preloadAnswer struct {
 func (a *preloadAnswer) isWhole() bool { return a.Ready }
 
 func (t *Tamago) Preload(ctx context.Context, request PreloadRequest) error {
-	ctx, cancel := context.WithTimeout(ctx, t.client().TimeLimit)
+	limit := t.client().TimeLimit
+	if request.Protection == "reese84" {
+		limit = t.client().TimeLimitOfReese84
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return t.client().ask(ctx, "POST", "/v1/preload", request, request, &preloadAnswer{})
 }

@@ -37,6 +37,8 @@ The fields of `/v1/utmvc` are `user_agent`, `script`, always the whole text, and
 
 In Go, `script_fetched` takes the cookies by name, in a map that has no order. Its
 `ScriptFetchedInOrder` takes them as a list, and a utmvc visit needs that one.
+Go's `PayloadSent` takes cookies too, so a reese84 visit hands the site's answer
+to `PayloadSentWithAnswer`.
 
 A visit's steps. A sensor visit goes from `fetch_script` to `send_payload`, again
 until `done`. A utmvc visit goes from `fetch_script` to `set_cookie`, its last step.

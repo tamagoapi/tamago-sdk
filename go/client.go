@@ -3,7 +3,9 @@ package tamagoapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +24,7 @@ import (
 const (
 	usualAddress          = "https://api.tamagoapi.com"
 	usualTimeLimit        = 30 * time.Second
+	usualLimitOfReese84   = 60 * time.Second
 	usualRulesEvery       = 5 * time.Minute
 	waitWhenBusyNamesNone = time.Second
 	longestHandshake      = 10 * time.Second
@@ -47,7 +50,9 @@ type answer interface{ isWhole() bool }
 
 func newClient(apiKey string, options []Option) *client {
 	c := &client{
-		Settings:     settings.Settings{Address: usualAddress, TimeLimit: usualTimeLimit, RulesEvery: usualRulesEvery},
+		Settings: settings.Settings{
+			Address: usualAddress, TimeLimit: usualTimeLimit, TimeLimitOfReese84: usualLimitOfReese84, RulesEvery: usualRulesEvery,
+		},
 		apiKey:       func() string { return apiKey },
 		opened:       make(chan struct{}),
 		asksForRules: make(chan struct{}, 1),
@@ -77,7 +82,7 @@ func (c *client) run(untilClosed context.Context) {
 }
 
 func (c *client) closeUnusedConnections() {
-	for end := time.Now().Add(c.TimeLimit + afterTheLastCall); time.Now().Before(end); time.Sleep(betweenTriesToClose) {
+	for end := time.Now().Add(max(c.TimeLimit, c.TimeLimitOfReese84) + afterTheLastCall); time.Now().Before(end); time.Sleep(betweenTriesToClose) {
 		c.http.CloseIdleConnections()
 	}
 }
@@ -117,6 +122,19 @@ func (c *client) ask(ctx context.Context, method, path string, body, bodyAfterAN
 			return errors.Join(busy, ctx.Err())
 		}
 	}
+}
+
+func (c *client) askWithTheScriptHashFirst(ctx context.Context, path string, hashed, whole any, answer answer) error {
+	err := c.ask(ctx, "POST", path, hashed, hashed, answer)
+	if _, asked := errors.AsType[*SendTheWholeScript](err); asked && whole != nil {
+		err = c.ask(ctx, "POST", path, whole, hashed, answer)
+	}
+	return err
+}
+
+func scriptHash(script string) string {
+	sum := sha256.Sum256([]byte(script))
+	return hex.EncodeToString(sum[:])
 }
 
 func (c *client) askOnce(ctx context.Context, method, path string, body any, answer answer) error {
