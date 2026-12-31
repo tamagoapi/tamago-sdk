@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -98,6 +99,12 @@ func stepOrFailure(step tamagoapi.Step, err error) result {
 			"step": "send_payload", "url": step.URL, "method": step.Method,
 			"content_type": step.ContentType, "body": step.Body,
 		}
+	case tamagoapi.SetCookie:
+		told := result{"step": "set_cookie", "name": step.Name, "value": step.Value}
+		if step.ThenFetch != nil {
+			told["then_fetch"] = result{"url": step.ThenFetch.URL, "method": step.ThenFetch.Method}
+		}
+		return told
 	case tamagoapi.Done:
 		return result{"step": "done"}
 	}
@@ -116,6 +123,14 @@ func makeCall(tamago *tamagoapi.Tamago, visit *tamagoapi.Visit, name string, wit
 			return failure(err)
 		}
 		return result{"payload": answer.Payload, "context": answer.Context}
+	case "utmvc":
+		var request tamagoapi.UtmvcRequest
+		stopOn(json.Unmarshal(with, &request))
+		answer, err := tamago.Utmvc(ctx, request)
+		if err != nil {
+			return failure(err)
+		}
+		return result{"payload": answer.Payload}
 	case "preload":
 		var request tamagoapi.PreloadRequest
 		stopOn(json.Unmarshal(with, &request))
@@ -137,14 +152,20 @@ func makeCall(tamago *tamagoapi.Tamago, visit *tamagoapi.Visit, name string, wit
 		return rules
 	case "script_fetched", "payload_sent":
 		var fetched struct {
-			Script  string            `json:"script"`
-			Cookies map[string]string `json:"cookies"`
+			Script  string          `json:"script"`
+			Cookies json.RawMessage `json:"cookies"`
 		}
 		stopOn(json.Unmarshal(with, &fetched))
-		if name == "script_fetched" {
-			return stepOrFailure(visit.ScriptFetched(ctx, fetched.Script, fetched.Cookies))
+		var inOrder []*http.Cookie
+		if name == "script_fetched" && json.Unmarshal(fetched.Cookies, &inOrder) == nil {
+			return stepOrFailure(visit.ScriptFetchedInOrder(ctx, fetched.Script, inOrder))
 		}
-		return stepOrFailure(visit.PayloadSent(ctx, fetched.Cookies))
+		var byName map[string]string
+		stopOn(json.Unmarshal(fetched.Cookies, &byName))
+		if name == "script_fetched" {
+			return stepOrFailure(visit.ScriptFetched(ctx, fetched.Script, byName))
+		}
+		return stepOrFailure(visit.PayloadSent(ctx, byName))
 	}
 	stopOn(fmt.Errorf("the Go SDK has no call %s", name))
 	return nil

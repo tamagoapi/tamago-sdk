@@ -17,7 +17,8 @@ const (
 	formThisVersionKnows = 1
 )
 
-var kindsThisVersionKnows = []string{"script_src", "cookie", "cookie_contains", "page_inputs", "post"}
+var kindsThisVersionKnows = []string{"script_src", "cookie", "cookie_contains", "page_inputs", "post",
+	"cookies_with_name_prefix", "set_cookie", "get", "no_sign"}
 
 type number string
 
@@ -31,16 +32,11 @@ type servedRules struct {
 	asServed json.RawMessage
 	form     int64
 	sensor   *sensorRules
+	utmvc    *utmvcRules
 }
 
 type sensorRules struct {
-	ScriptURL struct {
-		Find           string         `json:"find"`
-		Type           string         `json:"type"`
-		SrcMatches     *regexp.Regexp `json:"src_matches"`
-		Take           string         `json:"take"`
-		ResolveAgainst string         `json:"resolve_against"`
-	} `json:"script_url"`
+	ScriptURL   scriptURLRule  `json:"script_url"`
 	Abck        cookieRule     `json:"abck"`
 	BmSz        cookieRule     `json:"bm_sz"`
 	PageInputs  pageInputsRule `json:"page_inputs"`
@@ -60,6 +56,58 @@ type sensorRules struct {
 		Name string `json:"name"`
 		Text string `json:"text"`
 	} `json:"visit_done"`
+}
+
+type utmvcRules struct {
+	ScriptURL     scriptURLRule  `json:"script_url"`
+	SessionIDs    sessionIDsRule `json:"session_ids"`
+	PayloadCookie struct {
+		Find  string `json:"find"`
+		Name  string `json:"name"`
+		Value struct {
+			From string `json:"from"`
+		} `json:"value"`
+		HostOf string `json:"host_of"`
+	} `json:"payload_cookie"`
+	PayloadRequest payloadRequestRule `json:"payload_request" may:"be missing"`
+	VisitDone      struct {
+		Find string `json:"find"`
+	} `json:"visit_done"`
+}
+
+type scriptURLRule struct {
+	Find           string         `json:"find"`
+	Type           string         `json:"type"`
+	SrcMatches     *regexp.Regexp `json:"src_matches"`
+	Take           string         `json:"take"`
+	ResolveAgainst string         `json:"resolve_against"`
+}
+
+type sessionIDsRule struct {
+	Find       string `json:"find"`
+	NamePrefix string `json:"name_prefix"`
+	Order      string `json:"order"`
+	AtLeast    *int   `json:"at_least"`
+	AtMost     *int   `json:"at_most"`
+}
+
+type payloadRequestRule struct {
+	Find  string `json:"find"`
+	After struct {
+		Rule string `json:"rule"`
+	} `json:"after"`
+	Method string `json:"method"`
+	URL    struct {
+		ResolveAgainst string      `json:"resolve_against"`
+		Path           string      `json:"path"`
+		Query          []queryPart `json:"query"`
+	} `json:"url"`
+}
+
+type queryPart struct {
+	Name  string  `json:"name"`
+	Value *string `json:"value" may:"be missing"`
+	Make  string  `json:"make" may:"be missing"`
 }
 
 type cookieRule struct {
@@ -104,23 +152,22 @@ func (r *servedRules) UnmarshalJSON(text []byte) error {
 	}
 	r.asServed, r.form = bytes.Clone(text), served.Form
 	if r.form == formThisVersionKnows {
-		r.sensor = readSensorRules(served.Protections)
+		r.sensor = readRules(served.Protections, "sensor", (*sensorRules).haveChoicesThisVersionKnows)
+		r.utmvc = readRules(served.Protections, "utmvc", (*utmvcRules).haveChoicesThisVersionKnows)
 	}
 	return nil
 }
 
-func readSensorRules(protections []byte) *sensorRules {
-	var served struct {
-		Sensor json.RawMessage `json:"sensor"`
-	}
+func readRules[Rules any](protections []byte, protection string, haveKnownChoices func(*Rules) bool) *Rules {
+	var served map[string]json.RawMessage
 	var everything any
-	var rules sensorRules
+	var rules Rules
 	if json.Unmarshal(protections, &served) != nil ||
-		json.Unmarshal(served.Sensor, &everything) != nil ||
+		json.Unmarshal(served[protection], &everything) != nil ||
 		!knowsEveryKind(everything) ||
-		json.Unmarshal(served.Sensor, &rules) != nil ||
+		json.Unmarshal(served[protection], &rules) != nil ||
 		!hasEveryMember(reflect.ValueOf(rules)) ||
-		!rules.haveChoicesThisVersionKnows() {
+		!haveKnownChoices(&rules) {
 		return nil
 	}
 	return &rules
@@ -150,7 +197,10 @@ func knowsEveryKind(rules any) bool {
 func hasEveryMember(rules reflect.Value) bool {
 	switch rules.Kind() {
 	case reflect.Struct:
-		for _, member := range rules.Fields() {
+		for field, member := range rules.Fields() {
+			if member.IsZero() && field.Tag.Get("may") == "be missing" {
+				continue
+			}
 			if !hasEveryMember(member) {
 				return false
 			}
@@ -167,9 +217,7 @@ func hasEveryMember(rules reflect.Value) bool {
 }
 
 func (r *sensorRules) haveChoicesThisVersionKnows() bool {
-	return r.ScriptURL.Find == "script_src" &&
-		r.ScriptURL.Take == "last" &&
-		r.ScriptURL.ResolveAgainst == "page_url" &&
+	return r.ScriptURL.hasChoicesThisVersionKnows() &&
 		r.Abck.Find == "cookie" &&
 		r.BmSz.Find == "cookie" &&
 		r.PageInputs.Find == "page_inputs" &&
@@ -178,6 +226,30 @@ func (r *sensorRules) haveChoicesThisVersionKnows() bool {
 		r.PayloadPost.Find == "post" &&
 		r.PayloadPost.URL.Rule == "script_url" &&
 		r.VisitDone.Find == "cookie_contains"
+}
+
+func (r *utmvcRules) haveChoicesThisVersionKnows() bool {
+	return r.ScriptURL.hasChoicesThisVersionKnows() &&
+		r.SessionIDs.Find == "cookies_with_name_prefix" &&
+		r.SessionIDs.Order == "cookie_jar" &&
+		r.PayloadCookie.Find == "set_cookie" &&
+		r.PayloadCookie.Value.From == "payload" &&
+		r.PayloadCookie.HostOf == "page_url" &&
+		(r.PayloadRequest.Find == "" || r.PayloadRequest.hasChoicesThisVersionKnows()) &&
+		r.VisitDone.Find == "no_sign"
+}
+
+func (r *scriptURLRule) hasChoicesThisVersionKnows() bool {
+	return r.Find == "script_src" && r.Take == "last" && r.ResolveAgainst == "page_url"
+}
+
+func (r *payloadRequestRule) hasChoicesThisVersionKnows() bool {
+	return r.Find == "get" &&
+		r.After.Rule == "payload_cookie" &&
+		r.URL.ResolveAgainst == "page_url" &&
+		!slices.ContainsFunc(r.URL.Query, func(part queryPart) bool {
+			return part.Value == nil && part.Make != "javascript_math_random"
+		})
 }
 
 func (c *client) heldRules(ctx context.Context) (*servedRules, error) {

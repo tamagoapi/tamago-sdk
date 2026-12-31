@@ -1,20 +1,21 @@
 # Tamago SDK for Go
 
-Walk a sensor visit with [Tamago](https://tamagoapi.com), from the page to the
-last payload, or get one payload with one call. Your own code makes every
+Walk a visit with [Tamago](https://tamagoapi.com), from the page to its last step, or get one payload with one call. Your own code makes every
 request to the site.
 
 ```sh
 go get github.com/tamagoapi/tamago-sdk/go
 ```
 
-Version 0.1.1 covers sensor only. The other protections follow in later versions.
+The code in this folder covers sensor and utmvc. The published version may be
+older: 0.1.1 covers sensor only. The other protections follow in later versions.
 Tested on Go 1.26 and Go 1.27.
 
 ## Walk a visit
 
 Make an API key on your dashboard, and put the site on your allow list. Then
-fetch the page and hand it over. Each step says what to do next, until `Done`.
+fetch the page and hand it over. Each step says what to do next, until `Done`,
+or for utmvc until `SetCookie`.
 Hand over the cookies as you hold them after each of the site's answers.
 
 ```go
@@ -135,6 +136,112 @@ func askTheSite(ctx context.Context, site *http.Client, method, address, content
 - Keep the `default` in your `switch`, because a later version can add a step.
 - One visit is for one caller at a time.
 
+## Walk a utmvc visit
+
+A utmvc visit takes one payload, and you set it as a cookie.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+
+	tamagoapi "github.com/tamagoapi/tamago-sdk/go"
+)
+
+const (
+	pageURL   = "https://www.example.com/"
+	userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+)
+
+func main() {
+	tamago := tamagoapi.NewTamago(os.Getenv("TAMAGO_API_KEY"))
+	defer tamago.Close()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := walkAVisit(context.Background(), tamago, &http.Client{Jar: jar}); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("The cookie is set.")
+}
+
+func walkAVisit(ctx context.Context, tamago *tamagoapi.Tamago, site *http.Client) error {
+	address, err := url.Parse(pageURL)
+	if err != nil {
+		return err
+	}
+	page, err := askTheSite(ctx, site, "GET", pageURL)
+	if err != nil {
+		return err
+	}
+	visit, step, err := tamago.StartVisit(ctx, tamagoapi.VisitRequest{
+		Protection: "utmvc",
+		PageURL:    pageURL,
+		Page:       page,
+		UserAgent:  userAgent,
+	})
+	for err == nil {
+		switch next := step.(type) {
+		case tamagoapi.FetchScript:
+			script, asked := askTheSite(ctx, site, "GET", next.URL)
+			if asked != nil {
+				return asked
+			}
+			step, err = visit.ScriptFetchedInOrder(ctx, script, site.Jar.Cookies(address))
+		case tamagoapi.SetCookie:
+			site.Jar.SetCookies(address, []*http.Cookie{{Name: next.Name, Value: next.Value, Path: "/"}})
+			if next.ThenFetch != nil {
+				_, err = askTheSite(ctx, site, next.ThenFetch.Method, next.ThenFetch.URL)
+			}
+			return err
+		default:
+			return fmt.Errorf("this caller does not know the step %T", next)
+		}
+	}
+	return err
+}
+
+func askTheSite(ctx context.Context, site *http.Client, method, address string) (string, error) {
+	request, err := http.NewRequestWithContext(ctx, method, address, nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("User-Agent", userAgent)
+	answer, err := site.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer answer.Body.Close()
+	text, err := io.ReadAll(answer.Body)
+	if err != nil {
+		return "", err
+	}
+	if answer.StatusCode >= 400 {
+		return "", fmt.Errorf("the site answers with status %d", answer.StatusCode)
+	}
+	return string(text), nil
+}
+```
+
+- Hand over all the cookies you hold for the page, in their order. A cookie jar
+  gives them so. `ScriptFetched` takes a map, which has no order, so it gives an
+  error on a utmvc visit.
+- `SetCookie` is the visit's last step. Set the cookie for the host of your page,
+  then at once make the request of `ThenFetch`, which carries it.
+- The SDK cannot tell you whether the site accepted the payload: the site gives no
+  sign.
+- Each script uses one of your requests. A later page with a utmvc script is a visit
+  of its own.
+
 ## Get a payload
 
 For a caller that reads the site's pages itself. Hand over what your code read
@@ -184,6 +291,9 @@ The answer also has `Context`. For the next payload of the same visit, send
 `PageURL`, `UserAgent`, the two cookies as they are then, `IP` and that
 `Context`.
 
+For utmvc, call `Utmvc` with a `UtmvcRequest`: `UserAgent`, `Script` and
+`SessionIDs`, the values of the site's session cookies in the order you hold them.
+
 ## The calls
 
 | Call | What it does |
@@ -191,8 +301,10 @@ The answer also has `Context`. For the next payload of the same visit, send
 | `NewTamago` | Takes the API key and opens the connection. `TimeLimit` changes the 30 seconds one call may take. Make one and use it everywhere: many callers may share it |
 | `StartVisit` | Reads the page you fetched, and gives a visit and its first step |
 | `ScriptFetched`, on a visit | Gets the first payload, and gives the next step |
+| `ScriptFetchedInOrder`, on a visit | The same, with the cookies as a list in their order. A utmvc visit needs this one |
 | `PayloadSent`, on a visit | Gives the next step: another payload, or `Done` |
-| `Sensor` | Gets a payload |
+| `Sensor` | Gets a sensor payload |
+| `Utmvc` | Gets a utmvc payload |
 | `Preload` | Hands Tamago a script ahead of time. When it returns, the script is ready |
 | `Usage` | Gives the remaining requests, and the used ones for each vendor |
 | `PageParsingRules` | Gives the page-parsing rules as Tamago served them |
@@ -205,8 +317,8 @@ ends.
 
 - It keeps one connection open for every call, and opens a new one after it
   has closed.
-- It sends the script hash first, and the whole script only when Tamago asks
-  for it.
+- For sensor it sends the script hash first, and the whole script only when Tamago
+  asks for it. For utmvc it always sends the whole script.
 - It squeezes what it sends.
 - When Tamago is busy, it waits and tries again, within your time limit. It
   tries again on no other failure.
