@@ -3,5 +3,5 @@
   "python": {"build": ["sh", "-c", "uv venv -q --clear -p 3.15 ../python/.venv && uv pip install -q -p ../python/.venv ../python"], "run": ["../python/.venv/bin/python", "../python/shared_cases.py"], "passes": ["sensor calls", "sensor visits"]},
   "rust": {"build": ["sh", "-c", "cd ../rust && cargo build --locked -p cases"], "run": ["sh", "-c", "cd ../rust && exec cargo run --quiet --locked -p cases"], "passes": ["sensor calls", "sensor visits"]},
   "stand-in": {"build": ["go", "build", "-o", "/dev/null", "./stand-in"], "run": ["go", "run", "./stand-in"], "passes": ["sensor calls", "sensor visits", "utmvc calls", "utmvc visits", "reese84 calls", "reese84 visits"]},
-  "typescript": {"build": ["npm", "ci", "--prefix", "../typescript"], "run": ["node", "../typescript/test/caller.ts"], "passes": ["sensor calls", "sensor visits"]}
+  "typescript": {"build": ["npm", "ci", "--prefix", "../typescript"], "run": ["node", "../typescript/test/caller.ts"], "passes": ["sensor calls", "sensor visits", "utmvc calls", "utmvc visits"]}
 }

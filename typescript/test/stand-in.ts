@@ -12,6 +12,7 @@ import { text } from "node:stream/consumers";
 import type { TestContext } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import tls from "node:tls";
+import { inspect } from "node:util";
 import { createZstdDecompress } from "node:zlib";
 
 export const made = {
@@ -27,7 +28,7 @@ export const made = {
 export interface Asked {
   path: string;
   version: string;
-  fields: Record<string, string>;
+  fields: Record<string, unknown>;
 }
 
 export interface Answer {
@@ -40,9 +41,28 @@ type Answers = (asked: Asked) => Answer | undefined | Promise<Answer | undefined
 
 export const aPayload = { status: 200, body: { payload: "made-up payload", context: "context" } };
 
-export const theRules = JSON.parse(
-  readFileSync(join(import.meta.dirname, "../../cases/sensor/rules/made-up.json"), "utf8"),
-);
+const cases = join(import.meta.dirname, "../../cases");
+
+export const rulesOf = (protection: string) =>
+  JSON.parse(readFileSync(join(cases, protection, "rules/made-up.json"), "utf8"));
+
+export const theRules = rulesOf("sensor");
+
+export const changedRules = (rules: typeof theRules, place: string, to: unknown) => {
+  const changed = structuredClone(rules);
+  const names = place.split("/");
+  const last = names.pop() ?? "";
+  names.reduce((inner, name) => inner[name], changed)[last] = to;
+  return changed;
+};
+
+export const printed = (value: object) =>
+  [
+    String(value),
+    JSON.stringify(value),
+    inspect(value, { depth: Infinity, showHidden: true, getters: true }),
+    value instanceof Error ? value.stack : "",
+  ].join("\n");
 
 export const refusal = (status: number, code: string): Answer => ({
   status,

@@ -76,6 +76,11 @@ const holding =
     isObject(rule) &&
     Object.entries<Fits<unknown>>(members).every(([name, fits]) => fits(rule[name]));
 
+const either =
+  <A, B>(one: Fits<A>, other: Fits<B>): Fits<A | B> =>
+  (rule): rule is A | B =>
+    one(rule) || other(rule);
+
 const pattern = (rule: unknown): rule is string => {
   try {
     return text(rule) && patternIn(rule) instanceof RegExp;
@@ -133,12 +138,56 @@ const sensor = holding({
   visit_done: holding({ find: only("cookie_contains"), name: text, text }),
 });
 
+const utmvc = holding({
+  script_url: scriptUrl,
+  session_ids: holding({
+    find: only("cookies_with_name_prefix"),
+    name_prefix: text,
+    order: only("cookie_jar"),
+    at_least: wholeNumber,
+    at_most: wholeNumber,
+  }),
+  payload_cookie: holding({
+    find: only("set_cookie"),
+    name: text,
+    value: holding({ from: only("payload") }),
+    host_of: only("page_url"),
+  }),
+  payload_request: holding({
+    find: only("get"),
+    after: holding({ rule: only("payload_cookie") }),
+    method: text,
+    url: holding({
+      resolve_against: only("page_url"),
+      path: text,
+      query: listOf(
+        either(
+          holding({ name: text, value: text }),
+          holding({ name: text, make: only("javascript_math_random") }),
+        ),
+      ),
+    }),
+  }),
+  visit_done: holding({ find: only("no_sign") }),
+});
+
 type Held<F> = F extends Fits<infer T> ? T : never;
 export type ScriptUrlRule = Held<typeof scriptUrl>;
 export type PageInputsRule = Held<typeof pageInputs>;
 export type SensorRules = Held<typeof sensor>;
+export type UtmvcRules = Held<typeof utmvc>;
 
-const KINDS = new Set(["script_src", "cookie", "cookie_contains", "page_inputs", "post"]);
+const KINDS = new Set([
+  "script_src",
+  "cookie",
+  "cookie_contains",
+  "page_inputs",
+  "post",
+  "cookies_with_name_prefix",
+  "set_cookie",
+  "get",
+  "no_sign",
+]);
 
 const knowsEveryKind = (rules: unknown): boolean => {
   if (typeof rules !== "object" || rules === null) return true;
@@ -148,13 +197,17 @@ const knowsEveryKind = (rules: unknown): boolean => {
   );
 };
 
-const servedFor = (protection: string) =>
-  holding({ form: only(1), protections: holding({ [protection]: sensor }) });
+const rulesOf =
+  <T extends object>(shape: Fits<T>) =>
+  (served: object, protection: string): T => {
+    const fits = holding({ form: only(1), protections: holding({ [protection]: shape }) });
+    if (fits(served)) {
+      const rules = served.protections[protection];
+      if (rules && knowsEveryKind(rules)) return rules;
+    }
+    throw new UpdateTheSdk();
+  };
 
-export function sensorRules(served: object, protection: string): SensorRules {
-  if (servedFor(protection)(served)) {
-    const rules = served.protections[protection];
-    if (rules && knowsEveryKind(rules)) return rules;
-  }
-  throw new UpdateTheSdk();
-}
+export const sensorRules = rulesOf(sensor);
+
+export const utmvcRules = rulesOf(utmvc);

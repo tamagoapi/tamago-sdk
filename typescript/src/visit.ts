@@ -1,7 +1,8 @@
+import { inspect } from "node:util";
 import { NotFoundOnPage } from "./failures.ts";
 import { Page } from "./page.ts";
-import { type SensorRules, sensorRules } from "./rules.ts";
-import type { SensorFields, SensorPayload } from "./tamago.ts";
+import { type SensorRules, sensorRules, type UtmvcRules, utmvcRules } from "./rules.ts";
+import type { SensorFields, SensorPayload, UtmvcFields, UtmvcPayload } from "./tamago.ts";
 
 export interface VisitFields {
   protection: "sensor";
@@ -9,6 +10,13 @@ export interface VisitFields {
   page: string;
   userAgent: string;
   ip: string;
+}
+
+export interface UtmvcVisitFields {
+  protection: "utmvc";
+  pageUrl: string;
+  page: string;
+  userAgent: string;
 }
 
 export interface FetchScript {
@@ -26,6 +34,32 @@ export interface SendPayload {
 
 export interface Done {
   kind: "done";
+}
+
+export interface ThenFetch {
+  url: string;
+  method: string;
+}
+
+export class SetCookie {
+  readonly kind = "set_cookie";
+  readonly name: string;
+  readonly thenFetch: ThenFetch;
+  readonly #value: string;
+
+  constructor(name: string, value: string, thenFetch: ThenFetch) {
+    this.name = name;
+    this.#value = value;
+    this.thenFetch = thenFetch;
+  }
+
+  get value(): string {
+    return this.#value;
+  }
+
+  [inspect.custom]() {
+    return { ...this };
+  }
 }
 
 export type Step = FetchScript | SendPayload | Done;
@@ -99,6 +133,74 @@ export class Visit {
       body: JSON.stringify({ [body.json_member]: payload }),
     };
   }
+}
+
+type GetsAUtmvcPayload = (fields: UtmvcFields) => Promise<UtmvcPayload>;
+
+export class UtmvcVisit {
+  readonly #getsAPayload: GetsAUtmvcPayload;
+  readonly #rules: UtmvcRules;
+  readonly #userAgent: string;
+  readonly #page: Page;
+
+  private constructor(
+    getsAPayload: GetsAUtmvcPayload,
+    served: object,
+    { protection, pageUrl, page, userAgent }: UtmvcVisitFields,
+  ) {
+    this.#getsAPayload = getsAPayload;
+    this.#rules = utmvcRules(served, protection);
+    this.#userAgent = userAgent;
+    this.#page = new Page(pageUrl, page);
+  }
+
+  static start(getsAPayload: GetsAUtmvcPayload, served: object, fields: UtmvcVisitFields) {
+    const visit = new UtmvcVisit(getsAPayload, served, fields);
+    const url = visit.#page.scriptUrl(visit.#rules.script_url);
+    if (url === undefined) throw new NotFoundOnPage("script_url");
+    const step: FetchScript = { kind: "fetch_script", url };
+    return { visit, step };
+  }
+
+  async scriptFetched(script: string, cookies: Cookies): Promise<SetCookie> {
+    const thenFetch = this.#requestAfterTheCookie();
+    const sessionIds = this.#sessionIds(cookies);
+    const { payload } = await this.#getsAPayload({
+      userAgent: this.#userAgent,
+      script,
+      sessionIds,
+    });
+    return new SetCookie(this.#rules.payload_cookie.name, payload, thenFetch);
+  }
+
+  #sessionIds(cookies: Cookies): string[] {
+    const { name_prefix, at_least, at_most } = this.#rules.session_ids;
+    const values = Object.entries(cookies)
+      .filter(([name]) => name.startsWith(name_prefix))
+      .map(([, value]) => value);
+    if (values.length < at_least || values.length > at_most) {
+      throw new NotFoundOnPage("session_ids");
+    }
+    return values;
+  }
+
+  #requestAfterTheCookie(): ThenFetch {
+    const { method, url: place } = this.#rules.payload_request;
+    const query = place.query.map(
+      (part) => `${part.name}=${"value" in part ? part.value : javascriptMathRandom()}`,
+    );
+    const url = this.#page.addressOf(`${place.path}?${query.join("&")}`);
+    if (url === undefined) throw new NotFoundOnPage("payload_request");
+    return { url, method };
+  }
+}
+
+const SMALLEST_WITHOUT_AN_EXPONENT = 0.000001;
+
+function javascriptMathRandom(): string {
+  let number = Math.random();
+  while (number < SMALLEST_WITHOUT_AN_EXPONENT) number = Math.random();
+  return String(number);
 }
 
 const cookieIn = (cookies: Cookies, name: string) =>

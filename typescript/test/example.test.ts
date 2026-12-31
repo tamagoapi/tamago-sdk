@@ -15,6 +15,7 @@ import {
   certificate,
   certificateFile,
   refusal,
+  rulesOf,
   startStandIn,
 } from "./stand-in.ts";
 
@@ -23,7 +24,13 @@ const PAGE = '<script type="application/made-up" src="/made-up/script.js"></scri
 const here = import.meta.dirname;
 const examples = join(here, "../../examples/typescript");
 
-async function runAsACustomer(test: TestContext, example: string, port: number, sitePort = 0) {
+async function runAsACustomer(
+  test: TestContext,
+  example: string,
+  port: number,
+  sitePort = 0,
+  ...given: string[]
+) {
   const folder = await mkdtemp(join(tmpdir(), "a-customer-"));
   test.after(() => rm(folder, { recursive: true }));
   await mkdir(join(folder, "node_modules"));
@@ -31,7 +38,7 @@ async function runAsACustomer(test: TestContext, example: string, port: number, 
   await copyFile(join(examples, example), join(folder, example));
   return promisify(execFile)(
     process.execPath,
-    ["--import", join(here, "to-the-stand-in.ts"), join(folder, example)],
+    ["--import", join(here, "to-the-stand-in.ts"), join(folder, example), ...given],
     {
       env: {
         ...process.env,
@@ -151,9 +158,47 @@ test("a visit that ends with its last allowed payload is done", async (t) => {
   assert.equal(counted, 5);
 });
 
-test("the front page shows both examples as they are", async () => {
+test("the utmvc example sets the cookie and makes the request that carries it", async (t) => {
+  const asked: Asked[] = [];
+  const { port, rules } = await startStandIn(t, (request) => {
+    asked.push(request);
+    return aPayload;
+  });
+  rules.answer = { status: 200, body: rulesOf("utmvc") };
+  const askedOfTheSite: [string, string | undefined][] = [];
+  const site = createServer(certificate, (request, response) => {
+    askedOfTheSite.push([`${request.method} ${request.url}`, request.headers.cookie]);
+    if (request.url !== "/made-up-page") return response.end("var madeUpUtmvcScript = 1;");
+    response.setHeader("set-cookie", ["made_up_session_b=b; Path=/", "made_up_session_a=a"]);
+    return response.end('<script type="application/made-up" src="/made-up?made=one"></script>');
+  });
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => site.close());
+  const sitePort = (site.address() as AddressInfo).port;
+  const page = "https://www.example.com/made-up-page";
+  const { stdout } = await runAsACustomer(t, "walk-a-utmvc-visit.mts", port, sitePort, page);
+  assert.match(stdout, /^The cookie is set/);
+  assert.deepEqual(
+    asked.map(({ path, fields }) => [path, fields.script, fields.session_ids]),
+    [["/v1/utmvc", "var madeUpUtmvcScript = 1;", ["b", "a"]]],
+  );
+  const cookies = "made_up_session_b=b; made_up_session_a=a";
+  assert.deepEqual(askedOfTheSite.slice(0, 2), [
+    ["GET /made-up-page", ""],
+    ["GET /made-up?made=one", cookies],
+  ]);
+  assert.equal(askedOfTheSite.length, 3);
+  const [last, carried] = askedOfTheSite[2] ?? [];
+  assert.match(last ?? "", /^GET \/made-up\/resource\?made=up&chance=0\.\d+$/);
+  assert.equal(carried, `${cookies}; made_up_payload=made-up payload`);
+});
+
+test("the front page shows the examples as they are", async () => {
   const page = await readFile(join(here, "../README.md"), "utf8");
   const shown = [...page.matchAll(/```ts\n(.*?)```/gs)].map(([, example]) => example);
-  const files = ["walk-a-visit.mts", "payload.mts"].map((name) => join(examples, name));
+  const files = ["walk-a-visit.mts", "walk-a-utmvc-visit.mts", "payload.mts"].map((name) =>
+    join(examples, name),
+  );
   assert.deepEqual(shown, await Promise.all(files.map((file) => readFile(file, "utf8"))));
 });

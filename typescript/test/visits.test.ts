@@ -13,7 +13,7 @@ import {
   type VisitFields,
 } from "tamagoapi";
 import { betweenTwoAsks } from "../dist/rules.js";
-import { type Asked, refusal, startStandIn, theRules, until } from "./stand-in.ts";
+import { type Asked, changedRules, refusal, startStandIn, theRules, until } from "./stand-in.ts";
 
 const script = (src: string, type = "application/made-up") =>
   `<script type="${type}" src="${src}"></script>`;
@@ -37,13 +37,10 @@ const memberSent = async (visit: Visit) => {
   return Object.keys(JSON.parse(step.body))[0];
 };
 
-const changed = (place: string, to: unknown) => {
-  const rules = structuredClone(theRules);
-  const names = place.split("/");
-  const last = names.pop() ?? "";
-  names.reduce((inner, name) => inner[name], rules)[last] = to;
-  return { status: 200, body: rules };
-};
+const changed = (place: string, to: unknown) => ({
+  status: 200,
+  body: changedRules(theRules, place, to),
+});
 
 const often = (t: TestContext) => {
   const usual = betweenTwoAsks.seconds;
