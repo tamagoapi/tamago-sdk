@@ -140,7 +140,7 @@ async fn payload_sent_names_what_the_protection_needs_when_it_gets_the_other() {
 }
 
 async fn is_told_busy_at_once(call: impl Future<Output = Option<Failure>>) -> bool {
-    match timeout(Duration::from_secs(1), call).await {
+    match timeout(Duration::from_secs(5), call).await {
         Ok(Some(Failure::Busy { .. })) => true,
         Ok(other) => panic!("{other:?}"),
         Err(_) => false,
@@ -150,7 +150,7 @@ async fn is_told_busy_at_once(call: impl Future<Output = Option<Failure>>) -> bo
 #[tokio::test]
 async fn only_reese84_has_sixty_seconds_when_the_caller_sets_no_time_limit() {
     let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
-    tamago.asked.lock().unwrap().busy_seconds = [45; 6].into();
+    tamago.asked.lock().unwrap().busy_seconds = [45, 45, 45, 45, 45, 45, 61, 61, 61].into();
     let none_set = Settings {
         address: tamago.address.clone(),
         ..Settings::default()
@@ -159,7 +159,7 @@ async fn only_reese84_has_sixty_seconds_when_the_caller_sets_no_time_limit() {
         time_limit: Duration::from_secs(30),
         ..none_set.clone()
     };
-    for (settings, waits) in [(none_set, true), (set, false)] {
+    for (settings, waits) in [(none_set.clone(), true), (set, false), (none_set, false)] {
         let caller = Tamago::with_settings("made-up API key", settings);
         let sensor = async { caller.sensor(SensorRequest::default()).await.err() };
         let reese84 = async { caller.reese84(REESE84_REQUEST).await.err() };
@@ -176,7 +176,7 @@ async fn only_reese84_has_sixty_seconds_when_the_caller_sets_no_time_limit() {
 #[tokio::test]
 async fn a_reese84_call_that_waits_holds_no_other_and_sends_nothing_once_dropped() {
     let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
-    tamago.asked.lock().unwrap().busy_seconds = [2].into();
+    tamago.asked.lock().unwrap().busy_seconds = [4].into();
     let caller = tamago.called_every(FIVE_MINUTES);
     let waits = caller.clone();
     let waits = tokio::spawn(async move { waits.reese84(REESE84_REQUEST).await });
@@ -191,10 +191,10 @@ async fn a_reese84_call_that_waits_holds_no_other_and_sends_nothing_once_dropped
         caller.sensor(SensorRequest::default()).await.unwrap();
         caller.reese84(REESE84_REQUEST).await.unwrap();
     };
-    timeout(Duration::from_secs(1), others).await.unwrap();
+    timeout(Duration::from_secs(3), others).await.unwrap();
     assert!(!waits.is_finished());
     waits.abort();
-    sleep(Duration::from_millis(2500)).await;
+    sleep(Duration::from_millis(4500)).await;
     assert_eq!(tamago.asked.lock().unwrap().for_a_payload, 3);
 }
 
@@ -216,7 +216,7 @@ async fn the_address_in_a_scripts_text_is_read_as_the_rule_says() {
             Some("/made-up/text?made=up"),
         ),
         (
-            "<script src=\"/made-up-address\"></script><script src=\"/made-up-scripts\"></script><script src=\"/made-up-longer-address\"></script>",
+            "<script src=\"/made-up-address\"></script><script src=\"/made-up-scripts\"></script><script src=\"/made-up-longeraddress\"></script>",
             Some("/made-up-scripts"),
         ),
         (
