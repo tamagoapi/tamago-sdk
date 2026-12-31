@@ -6,6 +6,7 @@ import {
   type Answer,
   type Asked,
   changedRules,
+  made,
   printed,
   refusal,
   rulesOf,
@@ -131,8 +132,21 @@ for (const [path, call] of reese84Calls) {
 
 test("a call that is not for reese84 waits up to 30 seconds", async (t) => {
   const { tamago, answers } = await begin(t);
-  answers["/v1/preload"] = busyFor(45);
-  await assert.rejects(tamago.preload({ ...toPreload, protection: "sensor" }), { name: "Busy" });
+  for (const path of ["/v1/preload", "/v1/sensor", "/v1/utmvc", "/v1/usage"]) {
+    answers[path] = busyFor(45);
+  }
+  const userAgent = "made-up browser";
+  const waiting = [
+    tamago.preload({ ...toPreload, protection: "sensor" }),
+    tamago.sensor(made),
+    tamago.utmvc({ userAgent, script: SCRIPT, sessionIds: ["a"] }),
+    tamago.usage(),
+  ];
+  const ended = await Promise.race([Promise.allSettled(waiting), wait(5000, [], { ref: false })]);
+  assert.deepEqual(
+    ended.map((call) => call.status === "rejected" && call.reason.name),
+    ["Busy", "Busy", "Busy", "Busy"],
+  );
 });
 
 test("a call that waits holds no other, and sends nothing once it is stopped", async (t) => {
@@ -162,8 +176,10 @@ test("a call can be stopped while Tamago works on it, and before it is sent", as
   const call = () => tamago.reese84({ ...asked, script: SCRIPT }, { signal: stop.signal });
   const ended = assert.rejects(call(), { message: "made-up reason" });
   await until(() => calls.length === 1);
+  const stopped = performance.now();
   stop.abort(new Error("made-up reason"));
   await ended;
+  assert.ok(performance.now() - stopped < 5000);
   await assert.rejects(call(), { message: "made-up reason" });
   assert.equal((await tamago.usage()).remaining, 999);
   assert.equal(calls.length, 2);
