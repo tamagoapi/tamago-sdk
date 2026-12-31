@@ -3,6 +3,7 @@ import json
 import re
 import runpy
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -120,7 +121,53 @@ def test_the_utmvc_example_walks_a_visit(stand_in, made_up_utmvc_rules, monkeypa
     assert cookies == before + "; made_up_payload=made-up utmvc payload"
 
 
-@pytest.mark.parametrize("example", ["payload.py", "walk_a_visit.py", "walk_a_utmvc_visit.py"])
+def test_the_reese84_example_preloads_walks_a_visit_and_renews_the_cookie(
+    stand_in, made_up_reese84_rules, monkeypatch, capsys
+):
+    stand_in.serves_the_rules(made_up_reese84_rules)
+    asked = []
+
+    def site(request):
+        asked.append((request.method, str(request.url), request.headers.get("cookie")))
+        if request.method == "POST":
+            assert request.content == b"made-up reese84 payload"
+            assert "content-type" not in request.headers
+            held = {
+                "made_up_value": f"token-{len(asked)}",
+                "made_up_domain": "example.com",
+                "made_up_seconds": 60,
+            }
+            return httpx.Response(200, json=held)
+        if request.url.path == "/made-up-page":
+            page = "<script>madeUpAddress = '/made-up/one?made=up'</script>"
+            return httpx.Response(200, text=page)
+        return httpx.Response(200, text="var madeUpReese84Script = 1;")
+
+    slept = []
+    monkeypatch.setattr(time, "sleep", slept.append)
+    page = "https://www.example.com/made-up-page"
+    monkeypatch.setattr(sys, "argv", ["walk_a_reese84_visit.py", page])
+    run_an_example("walk_a_reese84_visit.py", stand_in, monkeypatch, site)
+    assert capsys.readouterr().out == (
+        "The cookie is set. It is renewed in 60 seconds.\nThe cookie is renewed.\n"
+    )
+    assert slept == [60]
+    paths = [request.path for request in stand_in.calls()]
+    assert paths == ["/v1/preload", "/v1/reese84", "/v1/reese84"]
+    script = "https://www.example.com/made-up/one"
+    visit = [
+        ("GET", page),
+        ("GET", script + "?made=up"),
+        ("POST", script + "?made=www.example.com"),
+    ]
+    assert [(method, url) for method, url, _ in asked] == visit * 2
+    assert [cookie for _, _, cookie in asked] == [None] * 3 + ["made_up_cookie=token-3"] * 3
+
+
+@pytest.mark.parametrize(
+    "example",
+    ["payload.py", "walk_a_visit.py", "walk_a_utmvc_visit.py", "walk_a_reese84_visit.py"],
+)
 def test_the_front_page_shows_the_example(example):
     assert f"```python\n{(EXAMPLES / example).read_text()}```\n" in FRONT_PAGE
 

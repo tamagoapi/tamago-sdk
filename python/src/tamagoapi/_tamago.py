@@ -12,8 +12,10 @@ import zstandard
 from ._connection import Connection, read
 from ._failures import Busy, SendTheWholeScript
 from ._rules import ADDRESS, HeldRules
-from ._visit import FetchScript, UtmvcVisit, Visit
+from ._visit import FetchScript, Reese84Visit, UtmvcVisit, Visit
 
+_TIME_LIMIT = 30
+_REESE84_TIME_LIMIT = 60
 _WAIT_WHEN_BUSY_NAMES_NONE = 1
 
 
@@ -37,6 +39,11 @@ class UtmvcPayload:
 
 
 @dataclass(frozen=True, slots=True)
+class Reese84Payload:
+    payload: str
+
+
+@dataclass(frozen=True, slots=True)
 class Usage:
     remaining: int
     used: dict[str, int]
@@ -50,9 +57,12 @@ class Tamago:
         api_key: str,
         *,
         address: str = "https://api.tamagoapi.com",
-        time_limit: float = 30,
+        time_limit: float | None = None,
     ) -> None:
-        """`time_limit` is in seconds, for one call, waiting for `busy` included."""
+        """`time_limit` is in seconds, for one call, waiting for `busy` included.
+
+        Without one it is 30, and 60 for `reese84` and for preloading a reese84 script.
+        """
         sendable = api_key.isascii() and api_key.isprintable() and api_key == api_key.strip()
         if not api_key or not sendable:
             raise ValueError(
@@ -104,21 +114,47 @@ class Tamago:
             "page_inputs_later": page_inputs_later,
             "context": context,
         }
-        deadline = self._deadline()
-        by_hash = _sensor(fields)
+        answer = self._ask_by_hash_first(
+            self._deadline(), "/v1/sensor", ("payload", "context"), fields, script
+        )
+        return SensorPayload(answer["payload"], answer["context"])
+
+    def reese84(
+        self,
+        *,
+        page_url: str,
+        user_agent: str,
+        script_url: str,
+        script: str | None = None,
+        script_hash: str | None = None,
+    ) -> Reese84Payload:
+        """Gets a payload. Give the whole `script`: it is sent only when Tamago asks for it."""
+        fields = {
+            "page_url": page_url,
+            "user_agent": user_agent,
+            "script_url": script_url,
+            "script_hash": script_hash if script is None else _script_hash(script),
+        }
+        deadline = self._deadline(_REESE84_TIME_LIMIT)
+        answer = self._ask_by_hash_first(deadline, "/v1/reese84", ("payload",), fields, script)
+        return Reese84Payload(answer["payload"])
+
+    def _ask_by_hash_first(
+        self,
+        deadline: float,
+        path: str,
+        answer_holds: tuple[str, ...],
+        fields: dict[str, str | None],
+        script: str | None,
+    ) -> dict:
+        by_hash = _Request("POST", path, answer_holds, _squeezed(fields))
         try:
-            return self._sensor_payload(deadline, by_hash, by_hash)
+            return self._ask(deadline, by_hash, by_hash)
         except SendTheWholeScript:
             if script is None:
                 raise
-        whole = _sensor({**fields, "script_hash": None, "script": script})
-        return self._sensor_payload(deadline, whole, by_hash)
-
-    def _sensor_payload(
-        self, deadline: float, first: _Request, after_a_named_wait: _Request
-    ) -> SensorPayload:
-        answer = self._ask(deadline, first, after_a_named_wait)
-        return SensorPayload(answer["payload"], answer["context"])
+        body = _squeezed({**fields, "script_hash": None, "script": script})
+        return self._ask(deadline, _Request("POST", path, answer_holds, body), by_hash)
 
     def utmvc(self, *, user_agent: str, script: str, session_ids: list[str]) -> UtmvcPayload:
         """Gets a payload. Give the whole `script`, and the values of 1 to 8 cookies."""
@@ -131,7 +167,8 @@ class Tamago:
         """Hands Tamago a script. When this returns, the script is ready."""
         body = _squeezed({"protection": protection, "page_url": page_url, "script": script})
         request = _Request("POST", "/v1/preload", ("ready",), body)
-        self._ask(self._deadline(), request, request)
+        usual = _REESE84_TIME_LIMIT if protection == "reese84" else _TIME_LIMIT
+        self._ask(self._deadline(usual), request, request)
 
     def usage(self) -> Usage:
         """Gets the remaining requests, and the used ones for each vendor."""
@@ -147,6 +184,11 @@ class Tamago:
     def start_visit(
         self, *, protection: Literal["utmvc"], page_url: str, page: str, user_agent: str
     ) -> tuple[UtmvcVisit, FetchScript]: ...
+
+    @overload
+    def start_visit(
+        self, *, protection: Literal["reese84"], page_url: str, page: str, user_agent: str
+    ) -> tuple[Reese84Visit, FetchScript]: ...
 
     @overload
     def start_visit(
@@ -167,7 +209,7 @@ class Tamago:
         page: str,
         user_agent: str,
         ip: str | None = None,
-    ) -> tuple[Visit | UtmvcVisit, FetchScript]:
+    ) -> tuple[Visit | UtmvcVisit | Reese84Visit, FetchScript]:
         """Reads the page you fetched, and gives a visit with its first step."""
         fields = {
             "protection": protection,
@@ -177,6 +219,8 @@ class Tamago:
         }
         if protection == "utmvc":
             visit = UtmvcVisit(self, self._rules(), **fields)
+        elif protection == "reese84":
+            visit = Reese84Visit(self, self._rules(), **fields)
         else:
             visit = Visit(self, self._rules(), **fields, ip=ip)
         return visit, FetchScript(visit.script_url)
@@ -192,8 +236,8 @@ class Tamago:
             rules.keep(held)
         return held
 
-    def _deadline(self) -> float:
-        return time.monotonic() + self._time_limit
+    def _deadline(self, usual: float = _TIME_LIMIT) -> float:
+        return time.monotonic() + (usual if self._time_limit is None else self._time_limit)
 
     def _ask(self, deadline: float, request: _Request, after_a_named_wait: _Request) -> dict:
         while True:
@@ -210,7 +254,8 @@ class Tamago:
             time.sleep(wait)
 
     def _connect(self, held: dict | None = None) -> Connection:
-        rules = HeldRules(self._address + ADDRESS, self._time_limit, held)
+        time_limit = _TIME_LIMIT if self._time_limit is None else self._time_limit
+        rules = HeldRules(self._address + ADDRESS, time_limit, held)
         return Connection(self._headers, rules)
 
     def _open_connection(self) -> Connection:
@@ -232,10 +277,6 @@ class Tamago:
         except BaseException:
             answer.cancel()
             raise
-
-
-def _sensor(fields: dict[str, str | None]) -> _Request:
-    return _Request("POST", "/v1/sensor", ("payload", "context"), _squeezed(fields))
 
 
 def _squeezed(fields: dict[str, str | list[str] | None]) -> bytes:

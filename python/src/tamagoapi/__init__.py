@@ -14,10 +14,12 @@ from ._failures import (
     SiteNotOnAllowList,
     UpdateTheSdk,
 )
-from ._tamago import SensorPayload, Tamago, Usage, UtmvcPayload
+from ._tamago import Reese84Payload, SensorPayload, Tamago, Usage, UtmvcPayload
 from ._visit import (
     Done,
     FetchScript,
+    Reese84SetCookie,
+    Reese84Visit,
     SendPayload,
     SetCookie,
     Step,
@@ -39,6 +41,9 @@ __all__ = [
     "Other",
     "OutOfRequests",
     "PageNotProfiled",
+    "Reese84Payload",
+    "Reese84SetCookie",
+    "Reese84Visit",
     "ScriptNotHandled",
     "SendPayload",
     "SendTheWholeScript",

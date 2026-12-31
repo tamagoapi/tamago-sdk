@@ -18,7 +18,8 @@ class NotFoundOnPage(Failure):
 
     def __init__(self, missing: str) -> None:
         super().__init__(
-            f"The page-parsing rule {missing} finds nothing on the page or in the cookies."
+            f"The page-parsing rule {missing} finds nothing on the page, in the cookies "
+            "or in the site's answer."
         )
         self.args = (missing,)
         self.missing = missing
