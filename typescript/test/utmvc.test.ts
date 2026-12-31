@@ -88,6 +88,29 @@ test("after a failure the same call can be made again", async (t) => {
   assert.deepEqual(calls[0]?.fields.session_ids, ["second", "first"]);
 });
 
+test("as many cookies as the rules take are sent, and one more is too many", async (t) => {
+  const { tamago, calls } = await begin(t);
+  const { visit } = await tamago.startVisit(fields);
+  const five = ["e", "d", "c", "b", "a"];
+  const held = (names: string[]) =>
+    Object.fromEntries(names.map((name) => [`made_up_session_${name}`, name]));
+  await visit.scriptFetched("1;", held(five));
+  assert.deepEqual(calls[0]?.fields.session_ids, five);
+  await assert.rejects(visit.scriptFetched("1;", held([...five, "f"])), {
+    missing: "session_ids",
+  });
+  assert.equal(calls.length, 1);
+});
+
+test("the cookie's name and the request after it are those of the rules", async (t) => {
+  const named = changedRules(theRules, "protections/utmvc/payload_cookie/name", "another_name");
+  const rules = changedRules(named, "protections/utmvc/payload_request/method", "HEAD");
+  const { tamago } = await begin(t, rules);
+  const { visit } = await tamago.startVisit(fields);
+  const { name, thenFetch } = await visit.scriptFetched("1;", COOKIES);
+  assert.deepEqual([name, thenFetch.method], ["another_name", "HEAD"]);
+});
+
 test("a page address that is no address costs no payload", async (t) => {
   const rules = changedRules(theRules, "protections/utmvc/script_url/src_matches", "made-up");
   const { tamago, calls } = await begin(t, rules);
@@ -114,16 +137,25 @@ test("each visit has a number of its own", async (t) => {
 
 const QUERY = "payload_request/url/query";
 const unreadable: [string, unknown][] = [
+  ["session_ids/find", "cookie"],
+  ["session_ids/name_prefix", null],
   ["session_ids/order", "name"],
   ["session_ids/at_least", "1"],
   ["session_ids/at_most", null],
+  ["payload_cookie/find", "cookie"],
+  ["payload_cookie/name", null],
   ["payload_cookie/value", { from: "script" }],
   ["payload_cookie/host_of", "script_url"],
   ["payload_request", null],
+  ["payload_request/find", "post"],
+  ["payload_request/method", null],
+  ["payload_request/url/path", null],
   ["payload_request/after/rule", "session_ids"],
   ["payload_request/url/resolve_against", "script_url"],
   [QUERY, [{ name: "chance", make: "made_up_way" }]],
   [QUERY, [{ name: "chance" }]],
+  [QUERY, [{ value: "up" }]],
+  [QUERY, [{ make: "javascript_math_random" }]],
   ["visit_done", { find: "cookie_contains", name: "a", text: "b" }],
   ["made_up", [{ find: "made_up_kind" }]],
 ];
