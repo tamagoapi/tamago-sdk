@@ -58,15 +58,31 @@ class _AnyNames:
     each: object
 
 
-_KINDS = {"script_src", "cookie", "cookie_contains", "page_inputs", "post"}
+@dataclass(frozen=True, slots=True)
+class _OneOf:
+    shapes: tuple[object, ...]
+
+
+_KINDS = {
+    "script_src",
+    "cookie",
+    "cookie_contains",
+    "page_inputs",
+    "post",
+    "cookies_with_name_prefix",
+    "set_cookie",
+    "get",
+    "no_sign",
+}
+_SCRIPT_URL = {
+    "find": "script_src",
+    "type": str,
+    "src_matches": str,
+    "take": "last",
+    "resolve_against": "page_url",
+}
 _SENSOR = {
-    "script_url": {
-        "find": "script_src",
-        "type": str,
-        "src_matches": str,
-        "take": "last",
-        "resolve_against": "page_url",
-    },
+    "script_url": _SCRIPT_URL,
     "abck": {"find": "cookie", "name": str},
     "bm_sz": {"find": "cookie", "name": str},
     "page_inputs": {
@@ -99,11 +115,53 @@ _SENSOR = {
     },
     "visit_done": {"find": "cookie_contains", "name": str, "text": str},
 }
+_UTMVC = {
+    "script_url": _SCRIPT_URL,
+    "session_ids": {
+        "find": "cookies_with_name_prefix",
+        "name_prefix": str,
+        "order": "cookie_jar",
+        "at_least": int,
+        "at_most": int,
+    },
+    "payload_cookie": {
+        "find": "set_cookie",
+        "name": str,
+        "value": {"from": "payload"},
+        "host_of": "page_url",
+    },
+    "payload_request": {
+        "find": "get",
+        "after": {"rule": "payload_cookie"},
+        "method": str,
+        "url": {
+            "resolve_against": "page_url",
+            "path": str,
+            "query": [
+                _OneOf(
+                    (
+                        {"name": str, "value": str},
+                        {"name": str, "make": "javascript_math_random"},
+                    )
+                )
+            ],
+        },
+    },
+    "visit_done": {"find": "no_sign"},
+}
 
 
 def sensor_rules(served: dict, protection: str) -> dict:
+    return _rules_of(served, protection, _SENSOR)
+
+
+def utmvc_rules(served: dict, protection: str) -> dict:
+    return _rules_of(served, protection, _UTMVC)
+
+
+def _rules_of(served: dict, protection: str, shape: dict) -> dict:
     """Gives the rules of a protection, once this version can read every one of them."""
-    if _fits(served, {"form": 1, "protections": {protection: _SENSOR}}):
+    if _fits(served, {"form": 1, "protections": {protection: shape}}):
         rules = served["protections"][protection]
         with suppress(re.error):
             pattern(rules["script_url"]["src_matches"])
@@ -129,6 +187,8 @@ def _fits(rule: object, shape: object) -> bool:
             return isinstance(rule, list) and all(_fits(inner, each) for inner in rule)
         case _AnyNames(each):
             return isinstance(rule, dict) and all(_fits(inner, each) for inner in rule.values())
+        case _OneOf(shapes):
+            return any(_fits(rule, each) for each in shapes)
         case type():
             return type(rule) is shape
     return type(rule) is type(shape) and rule == shape

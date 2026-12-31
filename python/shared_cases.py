@@ -31,6 +31,12 @@ def given(result):
     return result or {}
 
 
+def as_the_sdk_takes_it(cookies):
+    if isinstance(cookies, list):
+        return {cookie["name"]: cookie["value"] for cookie in cookies}
+    return cookies
+
+
 def make_tamago(rules_every=None, **settings):
     if rules_every is not None:
         _rules.BETWEEN_TWO_ASKS = rules_every
@@ -55,7 +61,8 @@ def main():
                 case "start_visit":
                     visit, result = tamago.start_visit(**call["with"])
                 case "script_fetched" | "payload_sent" as name:
-                    result = getattr(visit, name)(**call["with"])
+                    cookies = as_the_sdk_takes_it(call["with"].pop("cookies"))
+                    result = getattr(visit, name)(**call["with"], cookies=cookies)
                 case name:
                     result = getattr(tamago, name)(**call["with"])
         except tamagoapi.Failure as failure:

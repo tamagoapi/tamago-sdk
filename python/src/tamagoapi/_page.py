@@ -46,10 +46,11 @@ class Page(HTMLParser):
             for script in self._found["script"]
             if script.get("type") == rule["type"] and "src" in script and fits.search(script["src"])
         ]
-        if not addresses:
-            return None
+        return self.address_of(addresses[-1].strip(" \t\n\f\r")) if addresses else None
+
+    def address_of(self, place: str) -> str | None:
         try:
-            address = httpx.URL(self._url).join(addresses[-1].strip(" \t\n\f\r"))
+            address = httpx.URL(self._url).join(place)
         except (httpx.InvalidURL, ValueError):
             return None
         return str(address) if address.is_absolute_url else None
