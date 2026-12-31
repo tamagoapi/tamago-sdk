@@ -55,13 +55,13 @@ func walkAVisit(ctx context.Context, tamago *tamagoapi.Tamago, site *http.Client
 			}
 			step, err = visit.ScriptFetched(ctx, script, cookies)
 		case tamagoapi.SendPayload:
-			if payloads == mostPayloads {
-				return payloads, errors.New("the site still asks for more payloads")
-			}
 			payloads++
 			_, cookies, asked := askTheSite(ctx, site, next.Method, next.URL, next.ContentType, next.Body)
 			if asked != nil {
 				return payloads, asked
+			}
+			if payloads >= mostPayloads && !visit.IsDone(cookies) {
+				return payloads, errors.New("the site still asks for more payloads")
 			}
 			step, err = visit.PayloadSent(ctx, cookies)
 		case tamagoapi.Done:

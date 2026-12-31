@@ -27,11 +27,11 @@ with (
                 script = site.get(url).raise_for_status()
                 step = visit.script_fetched(script.text, site.cookies)
             case SendPayload(url, method, content_type, body):
-                if payloads == MOST_PAYLOADS:
-                    raise SystemExit("The site still asks for more payloads.")
                 headers = {"content-type": content_type}
                 site.request(method, url, content=body, headers=headers).raise_for_status()
                 payloads += 1
+                if payloads >= MOST_PAYLOADS and not visit.is_done(site.cookies):
+                    raise SystemExit("The site still asks for more payloads.")
                 step = visit.payload_sent(site.cookies)
             case _:
                 raise SystemExit("This caller does not know the step.")

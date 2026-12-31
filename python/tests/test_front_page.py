@@ -74,6 +74,16 @@ def test_the_second_example_stops_at_its_own_limit(stand_in, made_up_rules, monk
     with pytest.raises(SystemExit, match="more payloads"):
         walk_a_visit(stand_in, monkeypatch, site)
     assert len(site.requests) == 2 + 5
+    assert len(stand_in.calls()) == 5
+
+
+def test_a_visit_that_ends_with_its_last_allowed_payload_is_done(
+    stand_in, made_up_rules, monkeypatch, capsys
+):
+    stand_in.serves_the_rules(made_up_rules)
+    walk_a_visit(stand_in, monkeypatch, Site(asks_for=5))
+    assert capsys.readouterr().out == "The visit is done after 5 payloads.\n"
+    assert len(stand_in.calls()) == 5
 
 
 @pytest.mark.parametrize("example", ["payload.py", "walk_a_visit.py"])

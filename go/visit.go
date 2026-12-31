@@ -111,10 +111,14 @@ func (v *Visit) ScriptFetched(ctx context.Context, script string, cookies map[st
 }
 
 func (v *Visit) PayloadSent(ctx context.Context, cookies map[string]string) (Step, error) {
-	if strings.Contains(cookies[v.rules.VisitDone.Name], v.rules.VisitDone.Text) {
+	if v.IsDone(cookies) {
 		return Done{}, nil
 	}
 	return v.sendPayload(ctx, cookies, sentSensorRequest{SensorRequest: SensorRequest{Context: v.context}})
+}
+
+func (v *Visit) IsDone(cookies map[string]string) bool {
+	return strings.Contains(cookies[v.rules.VisitDone.Name], v.rules.VisitDone.Text)
 }
 
 func (v *Visit) sendPayload(ctx context.Context, cookies map[string]string, request sentSensorRequest) (Step, error) {

@@ -72,11 +72,15 @@ class Visit:
 
     def payload_sent(self, cookies: Mapping[str, str]) -> Step:
         """Hand over the cookies you hold after the site's answer."""
-        done = self._rules["visit_done"]
-        value = cookies.get(done["name"])
-        if value is not None and done["text"] in value:
+        if self.is_done(cookies):
             return Done()
         return self._payload(cookies, context=self._context)
+
+    def is_done(self, cookies: Mapping[str, str]) -> bool:
+        """Whether the visit needs no more payloads. This uses none of your requests."""
+        done = self._rules["visit_done"]
+        value = cookies.get(done["name"])
+        return value is not None and done["text"] in value
 
     def _payload(self, cookies: Mapping[str, str], **fields: str | None) -> SendPayload:
         for rule in ("abck", "bm_sz"):

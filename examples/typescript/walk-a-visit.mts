@@ -38,10 +38,12 @@ while (step.kind !== "done") {
   if (step.kind === "fetch_script") {
     step = await visit.scriptFetched(await askTheSite(step.url), cookies);
   } else {
-    if (payloads === MOST_PAYLOADS) throw new Error("The site still asks for more payloads.");
     const { url, method, contentType, body } = step;
     await askTheSite(url, { method, headers: { "content-type": contentType }, body });
     payloads += 1;
+    if (payloads >= MOST_PAYLOADS && !visit.isDone(cookies)) {
+      throw new Error("The site still asks for more payloads.");
+    }
     step = await visit.payloadSent(cookies);
   }
 }

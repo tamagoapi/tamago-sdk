@@ -75,13 +75,13 @@ func walkAVisit(ctx context.Context, tamago *tamagoapi.Tamago, site *http.Client
 			}
 			step, err = visit.ScriptFetched(ctx, script, cookies)
 		case tamagoapi.SendPayload:
-			if payloads == mostPayloads {
-				return payloads, errors.New("the site still asks for more payloads")
-			}
 			payloads++
 			_, cookies, asked := askTheSite(ctx, site, next.Method, next.URL, next.ContentType, next.Body)
 			if asked != nil {
 				return payloads, asked
+			}
+			if payloads >= mostPayloads && !visit.IsDone(cookies) {
+				return payloads, errors.New("the site still asks for more payloads")
 			}
 			step, err = visit.PayloadSent(ctx, cookies)
 		case tamagoapi.Done:
@@ -128,6 +128,9 @@ func askTheSite(ctx context.Context, site *http.Client, method, address, content
   program.
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `mostPayloads` does here.
+- `PayloadSent` asks for the next payload unless the visit is done. At your limit,
+  ask `IsDone` first: it uses none of your requests. Version 0.1.0 does not
+  have it.
 - After a failure, you can make the same call on the visit again.
 - Keep the `default` in your `switch`, because a later version can add a step.
 - One visit is for one caller at a time.

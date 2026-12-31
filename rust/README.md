@@ -59,9 +59,6 @@ async fn main() -> Result<(), Problem> {
                 let script = ask_the_site(site.get(url), &mut cookies).await?;
                 visit.script_fetched(&script, &cookies).await?
             }
-            Step::SendPayload { .. } if payloads == MOST_PAYLOADS => {
-                return Err("The site still asks for more payloads.".into());
-            }
             Step::SendPayload {
                 url,
                 method,
@@ -73,6 +70,9 @@ async fn main() -> Result<(), Problem> {
                 let request = request.header(CONTENT_TYPE, content_type).body(body);
                 ask_the_site(request, &mut cookies).await?;
                 payloads += 1;
+                if payloads >= MOST_PAYLOADS && !visit.is_done(&cookies) {
+                    return Err("The site still asks for more payloads.".into());
+                }
                 visit.payload_sent(&cookies).await?
             }
             Step::Done => break,
@@ -104,6 +104,9 @@ async fn ask_the_site(
   you use one. The one here is made up: make yours a setting of your program.
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
+- `payload_sent` asks for the next payload unless the visit is done. At your limit,
+  ask `is_done` first: it uses none of your requests. Version 0.1.0 does not
+  have it.
 - After a failure, you can make the same call on the visit again.
 - Keep a `_` arm in your `match`, because a later version can add a step.
 

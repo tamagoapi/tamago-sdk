@@ -497,6 +497,31 @@ func TestThePayloadGoesToTheSiteLetterForLetter(t *testing.T) {
 	}
 }
 
+func TestAskingWhetherAVisitIsDoneAsksTamagoForNothing(t *testing.T) {
+	t.Parallel()
+	tamago := startStandInWithRules(t, true, says(http.StatusOK, madeUpRules(t)), aPayload)
+	sdk := tamagoapi.NewTamago(apiKey, tamagoapi.Address(tamago.address))
+	defer sdk.Close()
+	visit, _, err := sdk.StartVisit(t.Context(), aVisitRequest(aPage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := visit.ScriptFetched(t.Context(), script, cookies); err != nil {
+		t.Fatal(err)
+	}
+	if visit.IsDone(cookies) || visit.IsDone(nil) {
+		t.Error("the visit is done before the site says so")
+	}
+	if !visit.IsDone(map[string]string{"made_up_abck": "a made-up-done cookie"}) {
+		t.Error("the visit is not done after the site says so")
+	}
+	if calls := tamago.calls.Load(); calls != 1 {
+		t.Errorf("Tamago was asked %d times", calls)
+	}
+	step, err := visit.PayloadSent(t.Context(), cookies)
+	contentTypeOf(t, step, err)
+}
+
 func TestAfterAFailureTheSameCallWorksAgain(t *testing.T) {
 	t.Parallel()
 	var calls atomic.Int32

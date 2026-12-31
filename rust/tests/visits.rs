@@ -47,6 +47,7 @@ struct Asked {
     rules: VecDeque<Rules>,
     for_the_rules: usize,
     with_page_inputs: Option<Value>,
+    for_a_payload: usize,
 }
 
 impl ScriptedTamago {
@@ -58,6 +59,7 @@ impl ScriptedTamago {
                 rules: rules.into_iter().collect(),
                 for_the_rules: 0,
                 with_page_inputs: None,
+                for_a_payload: 0,
             })),
         };
         let answering = tamago.clone();
@@ -91,7 +93,10 @@ impl ScriptedTamago {
                 let asked = request.into_body().collect().await?.to_bytes();
                 let asked: Value =
                     serde_json::from_slice(&zstd::decode_all(&asked[..]).unwrap()).unwrap();
-                self.asked.lock().unwrap().with_page_inputs = asked.get("page_inputs").cloned();
+                let mut so_far = self.asked.lock().unwrap();
+                so_far.with_page_inputs = asked.get("page_inputs").cloned();
+                so_far.for_a_payload += 1;
+                drop(so_far);
                 (
                     200,
                     json!({"payload": "secret-payload", "context": "secret-context"}),
@@ -174,6 +179,20 @@ async fn a_visit_keeps_the_rules_it_started_with() {
         first_payload(&mut after).await,
         r#"{"changed_member":"secret-payload"}"#
     );
+}
+
+#[tokio::test]
+async fn asking_whether_a_visit_is_done_asks_tamago_for_nothing() {
+    let tamago = ScriptedTamago::with_rules([Rules::Served(made_up_rules())]).await;
+    let caller = tamago.called_every(FIVE_MINUTES);
+    let (mut visit, _) = caller.start_visit(VISIT).await.unwrap();
+    first_payload(&mut visit).await;
+    assert!(!visit.is_done(COOKIES));
+    assert!(!visit.is_done([COOKIES[1]]));
+    assert!(visit.is_done([("made_up_abck", "a made-up-done cookie")]));
+    assert_eq!(tamago.asked.lock().unwrap().for_a_payload, 1);
+    let step = visit.payload_sent(COOKIES).await.unwrap();
+    assert!(matches!(step, Step::SendPayload { .. }), "{step:?}");
 }
 
 #[tokio::test]

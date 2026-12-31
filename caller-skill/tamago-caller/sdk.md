@@ -26,6 +26,8 @@ In a project that uses another package manager, add the same package with that o
 
 The address is `Settings` with `Tamago::with_settings` in Rust, the option `Address` of `NewTamago` in Go, and `address` when you make `Tamago` in Python and TypeScript.
 
+Compare with the largest number of payloads after the site's answer to a payload and before you call `payload_sent`, because that call asks for the next payload unless the visit is done. Versions after 0.1.0 have a call that says whether the visit is done and costs nothing: at the limit, make that one first.
+
 ## When it fails
 
 1. **The failure is one of Tamago's codes:** do what its row in [Failures](SKILL.md#failures) says.
