@@ -6,7 +6,7 @@ The Python package of the [Tamago API](https://tamagoapi.com), `tamagoapi`.
 pip install tamagoapi
 ```
 
-Version 0.1.0 covers sensor only. The other protections follow in later versions.
+Version 0.1.1 covers sensor only. The other protections follow in later versions.
 
 Tested on Python 3.11, 3.12, 3.13, 3.14 and 3.15.
 

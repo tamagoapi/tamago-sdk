@@ -8,7 +8,7 @@ The package `tamagoapi` holds JavaScript and its types, so it works from both.
 npm install tamagoapi
 ```
 
-Version 0.1.0 covers sensor only. The other protections follow in later versions.
+Version 0.1.1 covers sensor only. The other protections follow in later versions.
 
 It is tested on Node 22, 24 and 26, the versions with long-term support on
 29 December 2026. It needs Node 22.19 or newer. Bun, Deno and browsers are not
