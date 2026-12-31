@@ -18,6 +18,7 @@ use crate::rules::{
 type Handle = <HtmlTreeSink as TreeSink>::Handle;
 
 const MOST_ELEMENTS_HELD: usize = 512;
+const MOST_NODES_THE_PAGE_DOES_NOT_NAME: usize = 100_000;
 
 pub(crate) struct Page<'a> {
     url: &'a str,
@@ -37,7 +38,11 @@ impl<'a> Page<'a> {
             .tree
             .root()
             .descendants()
-            .filter(move |node| {
+            .filter_map(move |node| match node.value() {
+                Node::Element(element) if element.name() == name => Some((node, element)),
+                _ => None,
+            })
+            .filter(move |(node, _)| {
                 name != "input"
                     || !node.ancestors().any(|ancestor| match ancestor.value() {
                         Node::Element(element) => {
@@ -46,11 +51,7 @@ impl<'a> Page<'a> {
                         _ => false,
                     })
             })
-            .filter_map(|node| match node.value() {
-                Node::Element(element) => Some(element),
-                _ => None,
-            })
-            .filter(move |element| element.name() == name)
+            .map(|(_, element)| element)
     }
 
     pub(crate) fn script_url(&self, rule: &ScriptUrl) -> Option<String> {
@@ -107,6 +108,7 @@ fn parse_page(page: &str) -> Html {
 
 struct BoundedNesting {
     parser: TreeBuilder<Handle, HtmlTreeSink>,
+    tokens: Cell<usize>,
     is_full: Cell<bool>,
 }
 
@@ -114,6 +116,7 @@ impl BoundedNesting {
     fn new(parser: TreeBuilder<Handle, HtmlTreeSink>) -> Self {
         Self {
             parser,
+            tokens: Cell::new(0),
             is_full: Cell::new(false),
         }
     }
@@ -122,7 +125,11 @@ impl BoundedNesting {
         let result = self.parser.process_token(token, line_number);
         let held = HeldByTheParser::default();
         self.parser.trace_handles(&held);
-        self.is_full.set(held.0.get() >= MOST_ELEMENTS_HELD);
+        let nodes = self.parser.sink.0.borrow().tree.values().len();
+        self.is_full.set(
+            held.0.get() >= MOST_ELEMENTS_HELD
+                || nodes >= self.tokens.get() + MOST_NODES_THE_PAGE_DOES_NOT_NAME,
+        );
         result
     }
 }
@@ -131,6 +138,7 @@ impl TokenSink for BoundedNesting {
     type Handle = Handle;
 
     fn process_token(&self, token: Token, line_number: u64) -> TokenSinkResult<Handle> {
+        self.tokens.set(self.tokens.get() + 1);
         let token = match token {
             TagToken(mut tag) if tag.kind == StartTag && self.is_full.get() => {
                 if self.adjusted_current_node_present_but_not_in_html_namespace() {

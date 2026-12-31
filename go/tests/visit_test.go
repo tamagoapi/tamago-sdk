@@ -455,6 +455,7 @@ func TestThePageIsReadAsABrowserReadsIt(t *testing.T) {
 		"capital letters":                  {`<INPUT TYPE="color">`, plain},
 		"the first of two like attributes": {`<input type="color" type="date">`, plain},
 		"text that looks like an input":    {`<!--<input type="date">--><script>'<input type="date">'</script><input type="color">`, plain},
+		"inputs among bold and links":      {`<b><p><input type="color"></b><a title='<input type="date">'></a><a><input type="date"></a>`, plain + dated},
 		"an input a table pushes out":      {`<table><tr><td><input type="color"></td></tr><input type="date"></table>`, dated + plain},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -477,6 +478,35 @@ func TestThePageIsReadAsABrowserReadsIt(t *testing.T) {
 			asked := <-got
 			if now, there := asked["page_inputs"]; !there || now != seen.inputs || asked["page_inputs_later"] != seen.inputs {
 				t.Errorf("sent %q and %q", asked["page_inputs"], asked["page_inputs_later"])
+			}
+		})
+	}
+}
+
+func TestAPageThatReopensManyTagsDoesNotHoldTheCaller(t *testing.T) {
+	const limit = 5 * time.Second
+	for name, start := range map[string]string{
+		"in a paragraph":                "<p>%s",
+		"in a select":                   "<p><select>%s</select>",
+		"in the style of a picture":     "<p><svg><style>%s</style></svg>",
+		"after a picture's empty title": "<p><svg><title/>%s</svg>",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var different strings.Builder
+			for id := range 240 {
+				_, _ = fmt.Fprintf(&different, "<b id=%d>", id)
+			}
+			page := fmt.Sprintf(start, different.String()) + strings.Repeat("<p>x", 32_000) + aPage
+			tamago := startStandInWithRules(t, true, says(http.StatusOK, madeUpRules(t)), aPayload)
+			sdk := tamagoapi.NewTamago(apiKey, tamagoapi.Address(tamago.address))
+			defer sdk.Close()
+			started := time.Now()
+			_, step, err := sdk.StartVisit(t.Context(), aVisitRequest(page))
+			if held := time.Since(started); held > limit {
+				t.Errorf("held the caller for %v", held)
+			}
+			if err != nil || step != (tamagoapi.FetchScript{URL: scriptURL}) {
+				t.Errorf("got %v and %v", step, err)
 			}
 		})
 	}

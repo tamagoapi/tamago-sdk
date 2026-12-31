@@ -3,6 +3,7 @@ package tamagoapi
 import (
 	"iter"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,28 @@ import (
 
 	"golang.org/x/net/html"
 )
+
+var (
+	formatting            = strings.Fields("a b big code em font i nobr s small strike strong tt u")
+	startOfAFormattingTag = regexp.MustCompile(`(?i)<((?:` + strings.Join(formatting, "|") + `)[\s/>])`)
+)
+
+func parsePage(page string) (*html.Node, error) {
+	return html.Parse(strings.NewReader(withoutFormatting(page)))
+}
+
+func withoutFormatting(page string) string {
+	var kept strings.Builder
+	tokens := html.NewTokenizer(strings.NewReader(page))
+	for tokens.Next() != html.ErrorToken {
+		raw := tokens.Raw()
+		if name, _ := tokens.TagName(); slices.Contains(formatting, string(name)) {
+			raw = []byte(" ")
+		}
+		kept.Write(raw)
+	}
+	return startOfAFormattingTag.ReplaceAllString(kept.String(), "< $1")
+}
 
 func (r *sensorRules) scriptURL(page *html.Node, pageURL string) (string, bool) {
 	var last string
