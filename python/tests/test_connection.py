@@ -66,6 +66,21 @@ def test_a_call_ends_at_its_time_limit_and_takes_no_other_call_with_it(stand_in)
     assert stand_in.calls()[-1].connection != before
 
 
+def test_many_calls_given_up_hold_no_answer_back_from_the_call_beside_them(stand_in):
+    slow_page = "https://www.example.com/slow"
+    stand_in.slow.add(slow_page)
+    with (
+        Tamago(API_KEY, address=stand_in.address, time_limit=3) as tamago,
+        ThreadPoolExecutor(10) as others,
+    ):
+        tamago.usage()
+        slow = [others.submit(ask, tamago, slow_page) for _ in range(10)]
+        wait_until(lambda: len(stand_in.calls()) == 11)
+        time.sleep(1.5)
+        assert tamago.usage().remaining == 999
+        assert {type(call.exception()) for call in slow} == {NoAnswer}
+
+
 @pytest.fixture
 def slow_set_up(monkeypatch):
     write = AnyIOStream.write
