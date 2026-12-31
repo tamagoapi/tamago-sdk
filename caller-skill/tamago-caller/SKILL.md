@@ -29,7 +29,7 @@ Tamago generates the **payload** that a protection's script would have produced 
 3. **The fast way.** Write the one function that gets a payload, as [The fast way](#the-fast-way) says.
 4. **The visit.** Join the pieces as "A visit" in the protection's file says.
 5. **Failures.** Give each row of [Failures](#failures) its own outcome in the caller, a code nobody knows included.
-6. **Try it** against your own server. Done when each of these was seen to happen: a known script hash, `send_the_whole_script`, both kinds of `busy`, `busy` for longer than the time limit, a connection that ends before the answer, one that ends between two calls, and what the protection's file says under **Try it**. utmvc has no script hash, so its caller never sees `send_the_whole_script`.
+6. **Try it** against your own server. It answers `bad_request` to a request without a needed field, as Tamago does; otherwise a trial passes that Tamago refuses. Done when each of these was seen to happen: a known script hash, `send_the_whole_script`, both kinds of `busy`, `busy` for longer than the time limit, a connection that ends before the answer, one that ends between two calls, and what the protection's file says under **Try it**. utmvc has no script hash, so its caller never sees `send_the_whole_script`.
 
 ## The addresses
 

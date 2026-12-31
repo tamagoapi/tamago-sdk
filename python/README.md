@@ -59,6 +59,10 @@ with (
 print(f"The visit is done after {payloads} payloads.")
 ```
 
+- Sensor needs `ip`, even though Python lets you leave it out: without it Tamago
+  answers `bad_request`. It is the public address the site sees you at, the
+  proxy's when you use one. The one here is made up: make yours a setting of your
+  program.
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
 - `cookies` is any mapping from a name to a value, such as a `dict`.
@@ -98,6 +102,7 @@ answer = tamago.sensor(
 print(answer.payload)
 ```
 
+- `ip` is needed here too: the public address the site sees you at.
 - Make one `Tamago` and keep it. It opens one connection at once, keeps it for
   every call, and any number of threads may call it at the same moment.
 - Give the whole `script` each time. The SDK sends its script hash, and the

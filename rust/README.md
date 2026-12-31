@@ -99,6 +99,9 @@ async fn ask_the_site(
 }
 ```
 
+- Sensor needs `ip`, though its type is an `Option`: without it Tamago answers
+  `bad_request`. It is the public address the site sees you at, the proxy's when
+  you use one. The one here is made up: make yours a setting of your program.
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
 - After a failure, you can make the same call on the visit again.
@@ -109,7 +112,8 @@ async fn ask_the_site(
 For a caller that reads the site's pages itself.
 This is [an example the tests run](https://github.com/tamagoapi/tamago-sdk/blob/main/examples/rust/get_a_payload.rs).
 It reads your API key from `TAMAGO_API_KEY` and the site's script from
-`script.js`. You fetch the page and the script yourself.
+`script.js`. You fetch the page and the script yourself. `ip` is needed here too:
+the public address the site sees you at.
 
 ```rust,no_run
 use tamagoapi::{Failure, SensorRequest, Tamago};
