@@ -4,8 +4,10 @@ use std::fmt;
 use serde_json::{Value, json};
 
 use crate::page::Page;
+use crate::reese84::Reese84Visit;
 use crate::rules::{
-    self, Cookie, PayloadPost, PayloadUrl, ScriptUrl, SensorRules, UtmvcRules, VisitDone,
+    self, Cookie, PayloadPost, PayloadUrl, Reese84Rules, ScriptUrl, SensorRules, UtmvcRules,
+    VisitDone,
 };
 use crate::utmvc::UtmvcVisit;
 use crate::{Failure, SensorRequest, Tamago};
@@ -38,6 +40,8 @@ pub enum Step {
         name: String,
         value: String,
         then_fetch: Option<ThenFetch>,
+        domain: Option<String>,
+        renew_in_seconds: Option<u64>,
     },
     Done,
 }
@@ -49,6 +53,31 @@ pub struct ThenFetch {
     pub method: String,
 }
 
+#[derive(Clone, Copy)]
+pub struct SiteAnswer<'a>(pub &'a str);
+
+pub enum AfterThePayload {
+    Cookies(HashMap<String, String>),
+    SiteAnswer(String),
+}
+
+impl<C, N, V> From<C> for AfterThePayload
+where
+    C: IntoIterator<Item = (N, V)>,
+    N: AsRef<str>,
+    V: AsRef<str>,
+{
+    fn from(cookies: C) -> Self {
+        Self::Cookies(by_name(cookies))
+    }
+}
+
+impl From<SiteAnswer<'_>> for AfterThePayload {
+    fn from(SiteAnswer(answer): SiteAnswer<'_>) -> Self {
+        Self::SiteAnswer(answer.to_owned())
+    }
+}
+
 pub struct Visit {
     tamago: Tamago,
     walks: Walks,
@@ -57,6 +86,7 @@ pub struct Visit {
 enum Walks {
     Sensor(Box<SensorVisit>),
     Utmvc(Box<UtmvcVisit>),
+    Reese84(Box<Reese84Visit>),
 }
 
 struct SensorVisit {
@@ -93,6 +123,13 @@ impl Visit {
                 };
                 (Walks::Utmvc(Box::new(visit)), url)
             }
+            "reese84" => {
+                let rules: Reese84Rules = rules::read(served, "reese84")?;
+                let page = Page::new(request.page_url, request.page);
+                let url = script_url(&page, &rules.script_url)?;
+                let visit = Reese84Visit::start(rules, request.page_url, request.user_agent, &url)?;
+                (Walks::Reese84(Box::new(visit)), url)
+            }
             _ => return Err(Failure::UpdateTheSdk {}),
         };
         Ok((Self { tamago, walks }, Step::FetchScript { url }))
@@ -110,15 +147,20 @@ impl Visit {
                 visit.script_fetched(&self.tamago, script, &cookies).await
             }
             Walks::Utmvc(visit) => visit.script_fetched(&self.tamago, script, &cookies).await,
+            Walks::Reese84(visit) => visit.script_fetched(&self.tamago, script).await,
         }
     }
 
     pub async fn payload_sent(
         &mut self,
-        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+        cookies_or_site_answer: impl Into<AfterThePayload>,
     ) -> Result<Step, Failure> {
-        let cookies = by_name(cookies);
+        let (cookies, site_answer) = match cookies_or_site_answer.into() {
+            AfterThePayload::Cookies(cookies) => (cookies, String::new()),
+            AfterThePayload::SiteAnswer(answer) => (HashMap::new(), answer),
+        };
         match &mut self.walks {
+            Walks::Reese84(visit) => visit.payload_sent(&site_answer),
             Walks::Sensor(visit) if !visit.is_done(&cookies) => {
                 visit.payload_sent(&self.tamago, &cookies).await
             }
@@ -133,6 +175,7 @@ impl Visit {
         match &self.walks {
             Walks::Sensor(visit) => visit.is_done(&by_name(cookies)),
             Walks::Utmvc(visit) => visit.is_done(),
+            Walks::Reese84(visit) => visit.is_done(),
         }
     }
 }
@@ -256,6 +299,12 @@ impl fmt::Debug for VisitRequest<'_> {
 impl fmt::Debug for Visit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Visit").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for SiteAnswer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SiteAnswer").finish_non_exhaustive()
     }
 }
 

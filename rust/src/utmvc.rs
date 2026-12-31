@@ -6,8 +6,8 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
 use crate::rules::{
-    After, CookieOrder, CookieValue, HostOf, Made, PayloadCookie, PayloadRequest, QueryValue,
-    ResolveAgainst, SessionIds, UtmvcDone, UtmvcRules,
+    After, CookieOrder, HostOf, Made, PayloadCookie, PayloadRequest, QueryValue, ResolveAgainst,
+    SentPayload, SessionIds, UtmvcDone, UtmvcRules,
 };
 use crate::{Failure, Step, Tamago, ThenFetch};
 
@@ -56,13 +56,15 @@ impl UtmvcVisit {
         let answer = tamago.utmvc(request).await?;
         let PayloadCookie::SetCookie {
             name,
-            value: CookieValue::Payload,
+            value: SentPayload::Payload,
             host_of: HostOf::PageUrl,
         } = &self.rules.payload_cookie;
         Ok(Step::SetCookie {
             name: name.clone(),
             value: answer.payload,
             then_fetch,
+            domain: None,
+            renew_in_seconds: None,
         })
     }
 

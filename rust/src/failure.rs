@@ -147,7 +147,7 @@ impl fmt::Display for Failure {
         match self {
             Self::NotFoundOnPage { missing } => write!(
                 f,
-                "The page-parsing rule {missing} finds nothing on the page or in the cookies."
+                "The page-parsing rule {missing} finds nothing on the page, in the cookies or in the site's answer."
             ),
             Self::UpdateTheSdk {} => f.write_str(
                 "This version of the SDK cannot read the page-parsing rules for this protection. Update the SDK.",

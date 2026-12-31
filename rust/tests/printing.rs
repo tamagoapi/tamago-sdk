@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use tamagoapi::{Failure, SensorRequest, Settings, Tamago, UtmvcRequest};
+use tamagoapi::{Failure, Reese84Request, SensorRequest, Settings, Tamago, UtmvcRequest};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -24,6 +24,14 @@ const UTMVC_REQUEST: UtmvcRequest<'static> = UtmvcRequest {
     user_agent: "made-up user agent",
     script: "secret-script",
     session_ids: &["secret-session"],
+};
+
+const REESE84_REQUEST: Reese84Request<'static> = Reese84Request {
+    page_url: "https://www.example.com/",
+    user_agent: "made-up user agent",
+    script_url: "https://www.example.com/made-up/secret",
+    script: Some("secret-script"),
+    script_hash: None,
 };
 
 async fn asked(status: u16, body: &'static str) -> (Tamago, Failure) {
@@ -66,7 +74,7 @@ fn printed(failure: &Failure) -> String {
 #[tokio::test]
 async fn printing_shows_no_api_key_cookie_or_script() {
     let mut prints = vec![format!(
-        "{REQUEST:?} {REQUEST:#?} {UTMVC_REQUEST:?} {UTMVC_REQUEST:#?}"
+        "{REQUEST:?} {REQUEST:#?} {UTMVC_REQUEST:?} {UTMVC_REQUEST:#?} {REESE84_REQUEST:?} {REESE84_REQUEST:#?}"
     )];
     for code in [
         "api_key_refused",

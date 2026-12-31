@@ -11,7 +11,7 @@ use tokio::time::Instant;
 use crate::Failure;
 
 const FORM_THIS_VERSION_KNOWS: u64 = 1;
-const KINDS_THIS_VERSION_KNOWS: [&str; 9] = [
+const KINDS_THIS_VERSION_KNOWS: [&str; 15] = [
     "script_src",
     "cookie",
     "cookie_contains",
@@ -21,6 +21,12 @@ const KINDS_THIS_VERSION_KNOWS: [&str; 9] = [
     "set_cookie",
     "get",
     "no_sign",
+    "first_of",
+    "script_text_between",
+    "script_src_without_type",
+    "post_payload_as_json",
+    "cookie_from_json_answer",
+    "json_answer_has",
 ];
 
 pub(crate) struct HeldRules {
@@ -86,6 +92,24 @@ pub(crate) enum ScriptUrl {
         r#type: String,
         #[serde(deserialize_with = "pattern")]
         src_matches: Regex,
+        take: Take,
+        resolve_against: ResolveAgainst,
+    },
+    FirstOf {
+        alternatives: Vec<ScriptUrl>,
+    },
+    ScriptTextBetween {
+        before: String,
+        after: String,
+        #[serde(deserialize_with = "pattern")]
+        value_matches: Regex,
+        take: Take,
+        resolve_against: ResolveAgainst,
+    },
+    ScriptSrcWithoutType {
+        #[serde(deserialize_with = "pattern")]
+        src_matches: Regex,
+        src_length: usize,
         take: Take,
         resolve_against: ResolveAgainst,
     },
@@ -162,7 +186,7 @@ pub(crate) enum PayloadPost {
         url: PayloadUrl,
         method: String,
         content_type: String,
-        body: PayloadBody,
+        body: JsonMember,
     },
 }
 
@@ -173,7 +197,7 @@ pub(crate) enum PayloadUrl {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct PayloadBody {
+pub(crate) struct JsonMember {
     pub(crate) json_member: String,
 }
 
@@ -214,14 +238,14 @@ pub(crate) enum CookieOrder {
 pub(crate) enum PayloadCookie {
     SetCookie {
         name: String,
-        value: CookieValue,
+        value: SentPayload,
         host_of: HostOf,
     },
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "from", rename_all = "snake_case")]
-pub(crate) enum CookieValue {
+pub(crate) enum SentPayload {
     Payload,
 }
 
@@ -278,6 +302,64 @@ pub(crate) enum Made {
 #[serde(tag = "find", rename_all = "snake_case")]
 pub(crate) enum UtmvcDone {
     NoSign,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Reese84Rules {
+    pub(crate) script_url: ScriptUrl,
+    pub(crate) payload_post: Reese84Post,
+    pub(crate) token_cookie: TokenCookie,
+    pub(crate) visit_done: Reese84Done,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "find", rename_all = "snake_case")]
+pub(crate) enum Reese84Post {
+    PostPayloadAsJson {
+        url: UrlWithAnotherQuery,
+        method: String,
+        body: SentPayload,
+    },
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UrlWithAnotherQuery {
+    #[serde(flatten)]
+    pub(crate) rule: PayloadUrl,
+    pub(crate) replace_query: Vec<HostInTheQuery>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct HostInTheQuery {
+    pub(crate) name: String,
+    pub(crate) host_of: HostOf,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "find", rename_all = "snake_case")]
+pub(crate) enum TokenCookie {
+    CookieFromJsonAnswer {
+        answer_to: AnswerTo,
+        name: String,
+        value: JsonMember,
+        domain: JsonMember,
+        renew_after_seconds: JsonMember,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "rule", rename_all = "snake_case")]
+pub(crate) enum AnswerTo {
+    PayloadPost,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "find", rename_all = "snake_case")]
+pub(crate) enum Reese84Done {
+    JsonAnswerHas {
+        answer_to: AnswerTo,
+        json_member: String,
+    },
 }
 
 pub(crate) fn read<R: DeserializeOwned>(served: &Value, protection: &str) -> Result<R, Failure> {

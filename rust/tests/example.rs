@@ -9,6 +9,7 @@ use stand_in::StandIn;
 const ONE_PAYLOAD: &str = include_str!("../../examples/rust/get_a_payload.rs");
 const A_VISIT: &str = include_str!("../../examples/rust/walk_a_visit.rs");
 const A_UTMVC_VISIT: &str = include_str!("../../examples/rust/walk_a_utmvc_visit.rs");
+const A_REESE84_VISIT: &str = include_str!("../../examples/rust/walk_a_reese84_visit.rs");
 const FRONT_PAGE: &str = include_str!("../README.md");
 
 async fn runs(example: &str, stand_in: &StandIn) -> Output {
@@ -124,9 +125,50 @@ async fn the_utmvc_example_sets_the_cookie_and_makes_the_request_that_carries_it
     assert_eq!(counted.load(Ordering::Relaxed), 1);
 }
 
+#[tokio::test]
+async fn the_reese84_example_preloads_the_script_sets_the_cookie_and_renews_it_once() {
+    let stand_in = StandIn::answering_payloads_once_this_many_wait(1).await;
+    assert_eq!(
+        says("walk_a_reese84_visit", &stand_in).await,
+        "The cookie is set. Its renewal is due in 1 s.\nThe cookie is renewed.\n"
+    );
+    let mut connections = stand_in.connections();
+    connections.sort();
+    assert_eq!(
+        connections,
+        ["api.tamagoapi.com:443", "www.example.com:443"]
+    );
+    let page = "GET / | the user agent you send to the site |  | ";
+    let script = "GET /made-up/one | the user agent you send to the site |  | ";
+    let payload = "POST /made-up/one | the user agent you send to the site |  | made-up payload";
+    assert_eq!(
+        stand_in.site_requests(),
+        [
+            page,
+            script,
+            page,
+            script,
+            &format!("{payload} 1"),
+            page,
+            script,
+            &format!("{payload} 2"),
+        ]
+    );
+    let last = stand_in.seen.site_cookies.lock().unwrap().pop().unwrap();
+    let (query, cookies) = last.split_once(" | ").unwrap();
+    assert_eq!(query, "made=www.example.com");
+    assert!(
+        cookies.contains("made_up_cookie=made-up-token"),
+        "{cookies}"
+    );
+    let seen = &stand_in.seen;
+    assert_eq!(seen.preloads.load(Ordering::Relaxed), 1);
+    assert_eq!(seen.payloads_counted.load(Ordering::Relaxed), 2);
+}
+
 #[test]
 fn the_front_page_shows_every_example() {
-    for example in [ONE_PAYLOAD, A_VISIT, A_UTMVC_VISIT] {
+    for example in [ONE_PAYLOAD, A_VISIT, A_UTMVC_VISIT, A_REESE84_VISIT] {
         assert!(FRONT_PAGE.contains(&format!("```rust,no_run\n{example}```\n")));
     }
 }
