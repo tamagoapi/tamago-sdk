@@ -65,10 +65,12 @@ while (step.kind !== "done") {
   if (step.kind === "fetch_script") {
     step = await visit.scriptFetched(await askTheSite(step.url), cookies);
   } else {
-    if (payloads === MOST_PAYLOADS) throw new Error("The site still asks for more payloads.");
     const { url, method, contentType, body } = step;
     await askTheSite(url, { method, headers: { "content-type": contentType }, body });
     payloads += 1;
+    if (payloads >= MOST_PAYLOADS && !visit.isDone(cookies)) {
+      throw new Error("The site still asks for more payloads.");
+    }
     step = await visit.payloadSent(cookies);
   }
 }
@@ -78,6 +80,8 @@ console.log(`The visit is done after ${payloads} payloads.`);
 
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
+- `payloadSent` asks for the next payload unless the visit is done. At your limit,
+  ask `isDone` first: it uses none of your requests.
 - `cookies` is a plain object with the value of each cookie under its name.
 - After a failure, you can make the same call on the visit again.
 - The SDK asks Tamago for the page-parsing rules when you make `Tamago`, and

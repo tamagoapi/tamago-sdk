@@ -5,7 +5,7 @@ language's own capital letters: `start_visit` in Rust and Python is
 `StartVisit` in Go and `startVisit` in TypeScript.
 
 Version 0.1.0 has what sensor needs. What this page says about reese84 and utmvc
-is not in a published version yet.
+is not in a published version yet. `is_done` is not in 0.1.0.
 
 ## What you call
 
@@ -21,6 +21,7 @@ is not in a published version yet.
 | `start_visit` | `protection`, `page_url`, `page`, `user_agent`, and for sensor `ip` | a visit, and its first step |
 | `script_fetched`, on a visit | `script`, and for sensor and utmvc `cookies` in the order you hold them | the next step |
 | `payload_sent`, on a sensor visit | `cookies`, as they are after the site's answer | the next step |
+| `is_done`, on a sensor visit | `cookies`, as they are after the site's answer | whether the visit needs no more payloads. It asks Tamago for nothing and counts nothing |
 | `payload_sent`, on a reese84 visit | the site's answer | the next step |
 
 The fields of `/v1/sensor` are `page_url`, `user_agent`, `abck`, `bm_sz` and

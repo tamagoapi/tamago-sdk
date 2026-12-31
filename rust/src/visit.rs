@@ -96,8 +96,7 @@ impl Visit {
         cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
     ) -> Result<Step, Failure> {
         let cookies = by_name(cookies);
-        let VisitDone::CookieContains { name, text } = &self.rules.visit_done;
-        if cookies.get(name).is_some_and(|value| value.contains(text)) {
+        if self.is_done(&cookies) {
             return Ok(Step::Done);
         }
         let request = SensorRequest {
@@ -107,6 +106,16 @@ impl Visit {
         let (step, context) = self.payload(request, &cookies).await?;
         self.context = Some(context);
         Ok(step)
+    }
+
+    pub fn is_done(
+        &self,
+        cookies: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
+    ) -> bool {
+        let VisitDone::CookieContains { name, text } = &self.rules.visit_done;
+        by_name(cookies)
+            .get(name)
+            .is_some_and(|value| value.contains(text))
     }
 
     async fn payload(

@@ -125,13 +125,30 @@ test("the second example walks a visit, and the site hears only from the caller"
 });
 
 test("the second example stops at its own limit", async (t) => {
-  const { port } = await startStandIn(t);
+  let counted = 0;
+  const { port } = await startStandIn(t, () => {
+    counted += 1;
+    return aPayload;
+  });
   const site = await startSite(t, Number.POSITIVE_INFINITY);
   await assert.rejects(runAsACustomer(t, "walk-a-visit.mts", port, site.sitePort), {
     code: 1,
     stderr: /The site still asks for more payloads\./,
   });
   assert.equal(site.asked.filter(({ asks }) => asks.startsWith("POST")).length, 5);
+  assert.equal(counted, 5);
+});
+
+test("a visit that ends with its last allowed payload is done", async (t) => {
+  let counted = 0;
+  const { port } = await startStandIn(t, () => {
+    counted += 1;
+    return aPayload;
+  });
+  const site = await startSite(t, 5);
+  const { stdout } = await runAsACustomer(t, "walk-a-visit.mts", port, site.sitePort);
+  assert.equal(stdout, "The visit is done after 5 payloads.\n");
+  assert.equal(counted, 5);
 });
 
 test("the front page shows both examples as they are", async () => {

@@ -66,12 +66,16 @@ export class Visit {
   }
 
   async payloadSent(cookies: Cookies): Promise<Step> {
-    const { name, text } = this.#rules.visit_done;
-    if (cookieIn(cookies, name)?.includes(text)) return { kind: "done" };
+    if (this.isDone(cookies)) return { kind: "done" };
     return this.#sendPayload(
       cookies,
       this.#context === undefined ? {} : { context: this.#context },
     );
+  }
+
+  isDone(cookies: Cookies): boolean {
+    const { name, text } = this.#rules.visit_done;
+    return cookieIn(cookies, name)?.includes(text) ?? false;
   }
 
   async #sendPayload(cookies: Cookies, fields: Partial<SensorFields>): Promise<Step> {

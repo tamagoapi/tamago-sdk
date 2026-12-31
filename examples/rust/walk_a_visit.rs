@@ -34,9 +34,6 @@ async fn main() -> Result<(), Problem> {
                 let script = ask_the_site(site.get(url), &mut cookies).await?;
                 visit.script_fetched(&script, &cookies).await?
             }
-            Step::SendPayload { .. } if payloads == MOST_PAYLOADS => {
-                return Err("The site still asks for more payloads.".into());
-            }
             Step::SendPayload {
                 url,
                 method,
@@ -48,6 +45,9 @@ async fn main() -> Result<(), Problem> {
                 let request = request.header(CONTENT_TYPE, content_type).body(body);
                 ask_the_site(request, &mut cookies).await?;
                 payloads += 1;
+                if payloads >= MOST_PAYLOADS && !visit.is_done(&cookies) {
+                    return Err("The site still asks for more payloads.".into());
+                }
                 visit.payload_sent(&cookies).await?
             }
             Step::Done => break,

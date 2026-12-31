@@ -327,6 +327,16 @@ def test_after_a_failure_the_same_call_can_be_made_again(served, tamago):
     assert visit.payload_sent({"made_up_abck": "a made-up-done cookie"}) == Done()
 
 
+def test_asking_whether_a_visit_is_done_asks_tamago_for_nothing(served, tamago):
+    visit, _ = start(tamago)
+    visit.script_fetched("1;", COOKIES)
+    assert not visit.is_done(COOKIES)
+    assert not visit.is_done({})
+    assert visit.is_done({"made_up_abck": "a made-up-done cookie"})
+    assert len(served.calls()) == 1
+    assert isinstance(visit.payload_sent(COOKIES), SendPayload)
+
+
 def test_a_payload_is_sent_as_a_browser_writes_it(served, tamago):
     answer = {"payload": '</é"\u2028😀>', "context": "made-up"}
     served.answers["/v1/sensor"] = (200, json.dumps(answer).encode())

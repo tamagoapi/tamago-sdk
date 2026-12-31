@@ -29,10 +29,12 @@ static STAND_INS: AtomicUsize = AtomicUsize::new(0);
 pub struct StandIn {
     folder: PathBuf,
     address: String,
-    seen: Arc<Seen>,
+    pub seen: Arc<Seen>,
 }
 
-struct Seen {
+pub struct Seen {
+    pub payloads_counted: AtomicUsize,
+    pub payloads_until_done: AtomicUsize,
     connections: Mutex<Vec<String>>,
     site_requests: Mutex<Vec<String>>,
     all_wait: Barrier,
@@ -49,6 +51,8 @@ impl StandIn {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = "http://".to_owned() + &listener.local_addr().unwrap().to_string();
         let seen = Arc::new(Seen {
+            payloads_counted: AtomicUsize::new(0),
+            payloads_until_done: AtomicUsize::new(2),
             connections: Mutex::default(),
             site_requests: Mutex::default(),
             all_wait: Barrier::new(callers),
@@ -155,13 +159,20 @@ async fn site_answers(
         header("content-type"),
         String::from_utf8_lossy(&body),
     );
-    let (cookie, answer) = match (asked.method.as_str(), asked.uri.path()) {
-        ("GET", "/") => ("made_up_bm_sz=made-up-bm-sz; path=/", PAGE),
-        ("GET", _) => ("made_up_abck=made-up-abck-1; path=/", "var madeUp = 1;"),
-        _ if body.ends_with(b"made-up-abck-1\"}") => ("made_up_abck=made-up-abck-2; path=/", ""),
-        _ => ("made_up_abck=made-up-done; path=/", ""),
+    let mut requests = seen.site_requests.lock().unwrap();
+    requests.push(request);
+    let payloads = requests.iter().filter(|r| r.starts_with("POST")).count();
+    drop(requests);
+    let abck = if payloads == seen.payloads_until_done.load(Ordering::Relaxed) {
+        "made_up_abck=made-up-done; path=/".to_owned()
+    } else {
+        format!("made_up_abck=made-up-abck-{}; path=/", payloads + 1)
     };
-    seen.site_requests.lock().unwrap().push(request);
+    let (cookie, answer) = match (asked.method.as_str(), asked.uri.path()) {
+        ("GET", "/") => ("made_up_bm_sz=made-up-bm-sz; path=/".to_owned(), PAGE),
+        ("GET", _) => (abck, "var madeUp = 1;"),
+        _ => (abck, ""),
+    };
     let served = Response::builder().header("set-cookie", cookie);
     Ok(served.body(Full::from(answer)).unwrap())
 }
@@ -177,6 +188,7 @@ async fn tamago_answers(
     let body = request.into_body().collect().await.unwrap().to_bytes();
     let body = zstd::decode_all(&body[..]).unwrap();
     let fields: HashMap<String, String> = serde_json::from_slice(&body).unwrap();
+    seen.payloads_counted.fetch_add(1, Ordering::Relaxed);
     seen.all_wait.wait().await;
     let answer = serde_json::json!({
         "payload": format!("made-up payload for {}", fields["abck"]),

@@ -1,6 +1,8 @@
 mod stand_in;
 
 use std::path::Path;
+use std::process::Output;
+use std::sync::atomic::Ordering;
 
 use stand_in::StandIn;
 
@@ -8,14 +10,18 @@ const ONE_PAYLOAD: &str = include_str!("../../examples/rust/get_a_payload.rs");
 const A_VISIT: &str = include_str!("../../examples/rust/walk_a_visit.rs");
 const FRONT_PAGE: &str = include_str!("../README.md");
 
-async fn says(example: &str, stand_in: &StandIn) -> String {
+async fn runs(example: &str, stand_in: &StandIn) -> Output {
     let built = Path::new(env!("CARGO_TARGET_TMPDIR")).with_file_name("debug");
-    let example = stand_in
+    stand_in
         .led_to(built.join("examples").join(example))
         .env("TAMAGO_API_KEY", "made-up API key")
         .output()
         .await
-        .unwrap();
+        .unwrap()
+}
+
+async fn says(example: &str, stand_in: &StandIn) -> String {
+    let example = runs(example, stand_in).await;
     assert_eq!(String::from_utf8_lossy(&example.stderr), "");
     String::from_utf8(example.stdout).unwrap()
 }
@@ -53,6 +59,34 @@ async fn the_second_example_walks_a_visit_and_the_site_sees_only_the_caller() {
             "POST /made-up/script.js | the user agent you send to the site | text/made-up | {\"made_up_member\":\"made-up payload for made-up-abck-2\"}",
         ]
     );
+}
+
+#[tokio::test]
+async fn the_second_example_stops_at_its_own_limit() {
+    let stand_in = StandIn::answering_payloads_once_this_many_wait(1).await;
+    let seen = &stand_in.seen;
+    seen.payloads_until_done.store(100, Ordering::Relaxed);
+    let example = runs("walk_a_visit", &stand_in).await;
+    let said = String::from_utf8_lossy(&example.stderr);
+    assert!(!example.status.success());
+    assert!(
+        said.contains("The site still asks for more payloads."),
+        "{said}"
+    );
+    assert_eq!(stand_in.site_requests().len(), 2 + 5);
+    assert_eq!(seen.payloads_counted.load(Ordering::Relaxed), 5);
+}
+
+#[tokio::test]
+async fn a_visit_that_ends_with_its_last_allowed_payload_is_done() {
+    let stand_in = StandIn::answering_payloads_once_this_many_wait(1).await;
+    let seen = &stand_in.seen;
+    seen.payloads_until_done.store(5, Ordering::Relaxed);
+    assert_eq!(
+        says("walk_a_visit", &stand_in).await,
+        "The visit is done after 5 payloads.\n"
+    );
+    assert_eq!(seen.payloads_counted.load(Ordering::Relaxed), 5);
 }
 
 #[test]

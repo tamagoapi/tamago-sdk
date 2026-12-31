@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -31,7 +32,7 @@ const (
 
 func TestThePayloadExampleGetsAPayload(t *testing.T) {
 	t.Parallel()
-	said, err := runExample(t, "payload", http.StatusOK, aPayload, http.NotFound)
+	said, _, err := runExample(t, "payload", http.StatusOK, aPayload, http.NotFound)
 	if err != nil || said != "made-up payload 1\n" {
 		t.Fatalf("it ends with %v and says %q", err, said)
 	}
@@ -39,7 +40,7 @@ func TestThePayloadExampleGetsAPayload(t *testing.T) {
 
 func TestThePayloadExampleSaysWhatFailed(t *testing.T) {
 	t.Parallel()
-	said, err := runExample(t, "payload", http.StatusForbidden, `{"error":{"code":"site_not_on_allow_list","message":"Site not on the allow list."}}`, http.NotFound)
+	said, _, err := runExample(t, "payload", http.StatusForbidden, `{"error":{"code":"site_not_on_allow_list","message":"Site not on the allow list."}}`, http.NotFound)
 	if err == nil || !strings.HasSuffix(said, "Put the site on your allow list first.\n") {
 		t.Fatalf("it ends with %v and says %q", err, said)
 	}
@@ -48,7 +49,7 @@ func TestThePayloadExampleSaysWhatFailed(t *testing.T) {
 func TestTheVisitExampleWalksAWholeVisit(t *testing.T) {
 	t.Parallel()
 	site := &standInSite{payloadsUntilDone: 2}
-	said, err := runExample(t, "visit", http.StatusOK, aPayload, site.answer)
+	said, _, err := runExample(t, "visit", http.StatusOK, aPayload, site.answer)
 	if err != nil || said != "The visit is done after 2 payloads.\n" {
 		t.Fatalf("it ends with %v and says %q", err, said)
 	}
@@ -61,12 +62,27 @@ func TestTheVisitExampleWalksAWholeVisit(t *testing.T) {
 func TestTheVisitExampleGivesUpByItself(t *testing.T) {
 	t.Parallel()
 	site := &standInSite{payloadsUntilDone: 100}
-	said, err := runExample(t, "visit", http.StatusOK, aPayload, site.answer)
+	said, counted, err := runExample(t, "visit", http.StatusOK, aPayload, site.answer)
 	if err == nil || !strings.HasSuffix(said, "the site still asks for more payloads\n") {
 		t.Fatalf("it ends with %v and says %q", err, said)
 	}
 	if len(site.seen) != 7 {
 		t.Errorf("the site was asked for %q", site.seen)
+	}
+	if counted != 5 {
+		t.Errorf("Tamago was asked for %d payloads", counted)
+	}
+}
+
+func TestAVisitThatEndsWithItsLastAllowedPayloadIsDone(t *testing.T) {
+	t.Parallel()
+	site := &standInSite{payloadsUntilDone: 5}
+	said, counted, err := runExample(t, "visit", http.StatusOK, aPayload, site.answer)
+	if err != nil || said != "The visit is done after 5 payloads.\n" {
+		t.Fatalf("it ends with %v and says %q", err, said)
+	}
+	if counted != 5 {
+		t.Errorf("Tamago was asked for %d payloads", counted)
 	}
 }
 
@@ -110,7 +126,7 @@ func TestTheFrontPageShowsTheExamples(t *testing.T) {
 	}
 }
 
-func runExample(t *testing.T, name string, status int, answer string, site http.HandlerFunc) (string, error) {
+func runExample(t *testing.T, name string, status int, answer string, site http.HandlerFunc) (string, int32, error) {
 	t.Helper()
 	folder := t.TempDir()
 	built := filepath.Join(folder, name)
@@ -118,6 +134,7 @@ func runExample(t *testing.T, name string, status int, answer string, site http.
 		t.Fatalf("it does not build: %v\n%s", err, said)
 	}
 	certificate, trusted := certificateForBoth(t, folder)
+	var counted atomic.Int32
 	tamago := startServer(t, certificate, func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != tamagosName || r.Header.Get("x-api-key") != "made-up API key" {
 			t.Errorf("%s was asked with the API key %q", r.Host, r.Header.Get("x-api-key"))
@@ -126,6 +143,7 @@ func runExample(t *testing.T, name string, status int, answer string, site http.
 			http.ServeFile(w, r, rules)
 			return
 		}
+		counted.Add(1)
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, answer)
 	})
@@ -139,7 +157,7 @@ func runExample(t *testing.T, name string, status int, answer string, site http.
 	example.Env = append(os.Environ(), "TAMAGO_API_KEY=made-up API key", "SSL_CERT_FILE="+trusted,
 		"HTTPS_PROXY="+way.URL, "https_proxy="+way.URL, "NO_PROXY=", "no_proxy=")
 	said, err := example.CombinedOutput()
-	return string(said), err
+	return string(said), counted.Load(), err
 }
 
 func startServer(t *testing.T, certificate tls.Certificate, answers http.HandlerFunc) string {

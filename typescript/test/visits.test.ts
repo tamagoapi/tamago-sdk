@@ -330,3 +330,14 @@ test("after a failure the same call can be made again", async (t) => {
   const done = await visit.payloadSent({ made_up_abck: "a made-up-done cookie" });
   assert.deepEqual(done, { kind: "done" });
 });
+
+test("asking whether a visit is done asks Tamago for nothing", async (t) => {
+  const { tamago, calls } = await begin(t);
+  const { visit } = await start(tamago);
+  await visit.scriptFetched("1;", COOKIES);
+  assert.equal(visit.isDone(COOKIES), false);
+  assert.equal(visit.isDone({}), false);
+  assert.equal(visit.isDone({ made_up_abck: "a made-up-done cookie" }), true);
+  assert.equal(calls.length, 1);
+  assert.equal((await visit.payloadSent(COOKIES)).kind, "send_payload");
+});

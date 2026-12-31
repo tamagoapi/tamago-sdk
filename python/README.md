@@ -47,11 +47,11 @@ with (
                 script = site.get(url).raise_for_status()
                 step = visit.script_fetched(script.text, site.cookies)
             case SendPayload(url, method, content_type, body):
-                if payloads == MOST_PAYLOADS:
-                    raise SystemExit("The site still asks for more payloads.")
                 headers = {"content-type": content_type}
                 site.request(method, url, content=body, headers=headers).raise_for_status()
                 payloads += 1
+                if payloads >= MOST_PAYLOADS and not visit.is_done(site.cookies):
+                    raise SystemExit("The site still asks for more payloads.")
                 step = visit.payload_sent(site.cookies)
             case _:
                 raise SystemExit("This caller does not know the step.")
@@ -61,6 +61,8 @@ print(f"The visit is done after {payloads} payloads.")
 
 - Each payload uses one of your requests, and the SDK never ends a visit by
   itself. Set your own limit, as `MOST_PAYLOADS` does here.
+- `payload_sent` asks for the next payload unless the visit is done. At your limit,
+  ask `is_done` first: it uses none of your requests.
 - `cookies` is any mapping from a name to a value, such as a `dict`.
 - After a failure, you can make the same call on the visit again.
 - The SDK asks Tamago for the page-parsing rules when you make `Tamago`, and
