@@ -49,6 +49,7 @@ jobs:
     needs: build
     if: ${{ needs.build.outputs.version }}
     runs-on: ubuntu-latest
+    environment: registries
     permissions:
       contents: write
       id-token: write

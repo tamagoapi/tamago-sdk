@@ -16,13 +16,13 @@ Tamago generates the **payload** that a protection's script would have produced 
   | utmvc, of Incapsula | [utmvc.md](utmvc.md) | The whole script every time, no site, and no sign that the payload was accepted |
 
   SBSD is not covered yet, and neither is any other protection. Tell the customer so.
-- **Call Tamago by hand, over HTTPS.** No version of the SDK is published yet, for any of the three, so a package that looks like one is not Tamago's.
+- **For sensor in Rust, Go, Python, TypeScript or JavaScript, use the SDK:** follow [sdk.md](sdk.md) instead of the steps below. For reese84, utmvc or another language, call Tamago by hand, over HTTPS: the SDK does not cover them yet, so a package that says it does is not Tamago's.
 - **Keep the API key secret.** Read it from the environment or the customer's secret store. Mask it, the cookies and the script wherever the program logs or prints a request.
 - **A payload costs the customer one request.** Rules, preloads, usage and failures cost none. Test against a small server of your own that plays Tamago, and use the real address last.
 
-**Fixing a caller that fails or is slow?** Start with [when-a-caller-fails.md](when-a-caller-fails.md), and come back here for what is right.
+**Fixing a caller that fails or is slow?** One that uses the SDK: see [sdk.md](sdk.md#when-it-fails). One by hand: start with [when-a-caller-fails.md](when-a-caller-fails.md), and come back here for what is right.
 
-## Steps
+## Steps, by hand
 
 1. **The connection.** Write one client that every call shares, as [One connection](#one-connection) says.
 2. **The page-parsing rules.** Fetch and apply them as [page-parsing-rules.md](page-parsing-rules.md) says. They say what to read from the page, so nothing about a site or its cookies is written in the code. Done when the worked example in the protection's file gives the same results.

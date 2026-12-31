@@ -124,10 +124,13 @@ MAY_HOLD_MADE_UP_VALUES = SHARED_CASES | {"go/README.md", "go/tamago_test.go", "
                                            "go/tests/tamago_test.go", "go/tests/visit_test.go",
                                            "examples/go/payload/main.go", "examples/go/visit/main.go",
                                            "rust/README.md"}
+INSTALL_COMMANDS = {"rust": "cargo add tamagoapi", "go": "go get github.com/tamagoapi/tamago-sdk/go",
+                    "python": "pip install tamagoapi", "typescript": "npm install tamagoapi"}
 CALLER_SKILL = "caller-skill/tamago-caller/"
+SDK_PAGE = CALLER_SKILL + "sdk.md"
 PROTECTIONS = ("sensor", "reese84", "utmvc")
 SKILL_PAGES = tuple(CALLER_SKILL + name + ".md" for name in ("SKILL", "page-parsing-rules", "when-a-caller-fails",
-                                                             *PROTECTIONS))
+                                                             "sdk", *PROTECTIONS))
 FILES |= set(SKILL_PAGES)
 GO_FOLDERS = ("go", "go/tests", "go/shared-cases", "examples/go")
 GO_VERSIONS = ("go1.26.12", "go1.27.5")
@@ -420,7 +423,10 @@ def check_skill():
         for word in re.findall(r"`([a-z]+(?:_[a-z]+)+)`", page):
             if word not in known:
                 sys.exit(f"{name}: {word} is in no shared case")
-        if re.search(r"(?i)\btamagoapi\b(?!\.com)|\btamago-sdk\b", page):
+        if name == SDK_PAGE:
+            for command in INSTALL_COMMANDS.values():
+                page = page.replace(f"`{command}`", "")
+        elif re.search(r"(?i)\btamagoapi\b(?!\.com)|\btamago-sdk\b", page):
             sys.exit(f"{name}: names a package")
         if re.search(r"(?i)\b(npm|pnpm|yarn|bun|pip3?|pipx|uv|poetry|cargo|gem|bundle|composer|dotnet|mix|luarocks|go)"
                      r"\s+(install|i|add|get|require|package|mod)\b", page):
@@ -428,9 +434,20 @@ def check_skill():
         for target in re.findall(r"\]\(([^)#]*)(?:#[^)]*)?\)", page):
             if target and CALLER_SKILL + target not in pages:
                 sys.exit(f"{name}: links to {target}, which is not in the caller skill")
+    check_install_commands(pages[SDK_PAGE])
     check_rules_in_the_skill(pages)
     check_worked_examples(pages)
     print("The caller skill agrees with the shared cases", flush=True)
+
+
+def check_install_commands(sdk_page):
+    front_page = (ROOT / "README.md").read_text()
+    for language, command in INSTALL_COMMANDS.items():
+        for name, page in ((SDK_PAGE, sdk_page), ("README.md", front_page)):
+            if page.count(f"| `{command}` |") != 1:
+                sys.exit(f"{name}: expected one install command for {language}: {command}")
+        if (ROOT / language / "README.md").read_text().count(f"```sh\n{command}\n```\n") != 1:
+            sys.exit(f"{language}/README.md: expected its install command: {command}")
 
 
 def kinds_in(rules):
