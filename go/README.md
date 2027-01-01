@@ -7,8 +7,7 @@ request to the site.
 go get github.com/tamagoapi/tamago-sdk/go
 ```
 
-The code in this folder covers sensor, utmvc and reese84. The published version
-may be older: 0.1.1 covers sensor only. SBSD follows in a later version.
+Version 0.2.0 covers sensor, utmvc and reese84. SBSD follows in a later version.
 Tested on Go 1.26 and Go 1.27.
 
 ## Walk a visit
