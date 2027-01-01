@@ -1,8 +1,8 @@
 # Tamago SDK
 
 The Tamago SDK lets your application talk to the [Tamago API](https://tamagoapi.com).
-Each package gets a sensor payload with one call. It also reads the site's page and
-walks a whole visit.
+Each package gets a payload for sensor, utmvc or reese84 with one call. It also reads
+the site's page and walks a whole visit.
 
 | Language | Install it |
 |---|---|
@@ -11,13 +11,13 @@ walks a whole visit.
 | [Python](python/README.md) | `pip install tamagoapi` |
 | [TypeScript and JavaScript](typescript/README.md) | `npm install tamagoapi` |
 
-Version 0.1.1 covers sensor only. The other protections follow in later versions.
+Version 0.2.0 covers sensor, utmvc and reese84. SBSD follows in a later version.
 [NAMES.md](NAMES.md) lists what you call
 and each failure, the same in all four languages.
 
-Another language, another protection, or a coding agent that writes the call for
-you? Give the agent the [caller skill](caller-skill/tamago-caller/SKILL.md): the
-folder `caller-skill/tamago-caller` in the Agent Skills format. With it, the agent
+Another language, or a coding agent that writes the call for you? Give the agent the
+[caller skill](caller-skill/tamago-caller/SKILL.md): the folder
+`caller-skill/tamago-caller` in the Agent Skills format. With it, the agent
 writes or fixes the part of your program that calls Tamago, with the SDK or by hand.
 
 Questions? Join our [Discord server](https://discord.gg/sUUHb6Cqg2)

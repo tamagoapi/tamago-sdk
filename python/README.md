@@ -6,8 +6,7 @@ The Python package of the [Tamago API](https://tamagoapi.com), `tamagoapi`.
 pip install tamagoapi
 ```
 
-The code in this folder covers sensor, utmvc and reese84. The published version may
-be older: 0.1.1 covers sensor only.
+Version 0.2.0 covers sensor, utmvc and reese84. SBSD follows in a later version.
 
 Tested on Python 3.11, 3.12, 3.13, 3.14 and 3.15.
 

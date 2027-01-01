@@ -7,8 +7,7 @@ last step, or get one payload with one call.
 cargo add tamagoapi
 ```
 
-The code in this folder covers sensor, utmvc and reese84. The published version
-may be older: 0.1.1 covers sensor only. SBSD follows in a later version.
+Version 0.2.0 covers sensor, utmvc and reese84. SBSD follows in a later version.
 Tested on Rust 1.101.0, the newest stable version, and used with `tokio`.
 The examples also need `cargo add tokio --features macros,rt-multi-thread`, and
 the first one `cargo add reqwest`.

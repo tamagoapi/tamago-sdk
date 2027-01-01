@@ -8,8 +8,7 @@ The package `tamagoapi` holds JavaScript and its types, so it works from both.
 npm install tamagoapi
 ```
 
-The code in this folder covers sensor, utmvc and reese84. The published version may
-be older: 0.1.1 covers sensor only.
+Version 0.2.0 covers sensor, utmvc and reese84. SBSD follows in a later version.
 
 It is tested on Node 22, 24 and 26, the versions with long-term support on
 29 December 2026. It needs Node 22.19 or newer. Bun, Deno and browsers are not
