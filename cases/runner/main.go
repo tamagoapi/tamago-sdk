@@ -14,9 +14,10 @@ import (
 )
 
 type played struct {
-	name        string
-	differences []string
-	err         error
+	name string
+	last outcome
+	late []outcome
+	err  error
 }
 
 func main() {
@@ -116,7 +117,9 @@ func playEveryCase(out io.Writer, folder, name string, language Language, cases 
 				protocol = "HTTP/2"
 			}
 			results[at].name = c.Name + " over " + protocol
-			results[at].differences, results[at].err = play(c, language, folder, offersHTTP2, trust)
+			results[at].last, results[at].late, results[at].err = playUntilItCounts(func() (outcome, error) {
+				return play(c, language, folder, offersHTTP2, trust, waits.lookAtLinux)
+			})
 		})
 	}
 	running.Wait()
@@ -126,12 +129,15 @@ func playEveryCase(out io.Writer, folder, name string, language Language, cases 
 		if result.err != nil {
 			return false, fmt.Errorf("%s: %w", result.name, result.err)
 		}
-		if len(result.differences) == 0 {
+		if len(result.last.differences) == 0 {
 			fmt.Fprintf(out, "%s: %s: passes\n", name, result.name)
-			continue
+		} else {
+			failed++
+			fmt.Fprintf(out, "%s: %s: FAILS\n  %s\n", name, result.name, strings.Join(result.last.differences, "\n  "))
 		}
-		failed++
-		fmt.Fprintf(out, "%s: %s: FAILS\n  %s\n", name, result.name, strings.Join(result.differences, "\n  "))
+		for _, play := range result.late {
+			fmt.Fprintf(out, "  played again, after %.1f seconds of waiting for a processor and: %s\n", play.waited.Seconds(), play.differences[0])
+		}
 	}
 	for _, c := range notBuilt {
 		fmt.Fprintf(out, "%s: %s: not built yet\n", name, c)

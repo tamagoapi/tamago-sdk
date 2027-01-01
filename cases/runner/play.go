@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -49,17 +50,17 @@ func (c Case) callsWithTamagoFirst() []Call {
 	return append([]Call{made}, c.Caller...)
 }
 
-func play(c Case, language Language, folder string, offersHTTP2 bool, trust *Trust) ([]string, error) {
+func play(c Case, language Language, folder string, offersHTTP2 bool, trust *Trust, look look) (outcome, error) {
 	calls := c.callsWithTamagoFirst()
 	made := calls[0].With
 	tamago, err := startTamago(c, offersHTTP2, trust.certificate, made)
 	if err != nil {
-		return nil, err
+		return outcome{}, err
 	}
 	defer tamago.stop()
 	elsewhere, err := startElsewhere()
 	if err != nil {
-		return nil, err
+		return outcome{}, err
 	}
 	defer elsewhere.stop()
 
@@ -78,28 +79,36 @@ func play(c Case, language Language, folder string, offersHTTP2 bool, trust *Tru
 		timeLimit = limit
 	}
 
-	program, err := startProgram(language, folder, elsewhere.address(), trust.file)
+	program, err := startProgram(language, folder, elsewhere.address(), trust.file, look)
 	if err != nil {
-		return nil, err
+		return outcome{}, err
 	}
+	before, err := program.waited()
 	differences := program.starts()
 	if len(differences) == 0 {
+		var errWhenReady error
+		before, errWhenReady = program.waited()
+		err = errors.Join(err, errWhenReady)
 		differences = program.makeCalls(calls, tamago, timeLimit)
 	}
-	differences = append(differences, program.end()...)
+	ending, waited, errAtTheEnd := program.end()
+	differences = append(differences, ending...)
 	differences = append(differences, tamago.allDifferences()...)
-	return append(differences, elsewhere.differences()...), nil
+	differences = append(differences, elsewhere.differences()...)
+	return outcome{differences, tamago.wasAskedTooSoon(), waited - before}, errors.Join(err, errAtTheEnd)
 }
 
 type program struct {
 	command *exec.Cmd
 	stdin   io.WriteCloser
 	results chan []byte
+	look    look
+	seen    waits
 	stderr  bytes.Buffer
 }
 
-func startProgram(language Language, folder, elsewhere, trusted string) (*program, error) {
-	p := &program{command: exec.Command(language.Run[0], language.Run[1:]...), results: make(chan []byte)}
+func startProgram(language Language, folder, elsewhere, trusted string, look look) (*program, error) {
+	p := &program{command: exec.Command(language.Run[0], language.Run[1:]...), results: make(chan []byte), look: look, seen: waits{}}
 	p.command.Dir = folder
 	p.command.Env = append(os.Environ(),
 		"SSL_CERT_FILE="+trusted, "NODE_EXTRA_CA_CERTS="+trusted,
@@ -153,7 +162,7 @@ func (p *program) makeCalls(calls []Call, tamago *Tamago, timeLimit time.Duratio
 		if !waitUntil(longestEnding, func() bool { return tamago.hasBeenAskedForRules(call.WaitsForTheRules) }) {
 			return append(differences, fmt.Sprintf("%s: the rules were not asked for %d times by then", place, call.WaitsForTheRules))
 		}
-		askedBefore, _ := tamago.progress()
+		askedBefore := tamago.startsACall()
 		line, err := json.Marshal(map[string]any{"calls": call.Calls, "with": call.With})
 		if err != nil {
 			return append(differences, fmt.Sprintf("%s: %v", place, err))
@@ -187,7 +196,9 @@ func (p *program) makeCalls(calls []Call, tamago *Tamago, timeLimit time.Duratio
 			differences = append(differences, fmt.Sprintf("%s: the number in the address of `then_fetch` is the one of a visit before", place))
 		}
 		numbers[made] = true
-		differences = append(differences, resultDifferences(place, result, call.Gets)...)
+		differing := resultDifferences(place, result, call.Gets)
+		tamago.endsACall(len(differing) == 0)
+		differences = append(differences, differing...)
 		if asked > askedBefore && tamago.endsTheConnectionAfter(asked) {
 			tamago.endEveryConnection()
 			time.Sleep(untilNoticed)
@@ -240,22 +251,33 @@ func resultDifferences(place string, result []byte, gets any) []string {
 	return []string{fmt.Sprintf("%s: hands back %s, and the case lists %s", place, short(got), short(gets))}
 }
 
-func (p *program) end() []string {
+func (p *program) waited() (time.Duration, error) {
+	err := p.look(p.seen, p.command.Process.Pid)
+	return p.seen.total(), err
+}
+
+func (p *program) end() ([]string, time.Duration, error) {
+	waited, err := p.waited()
 	_ = p.stdin.Close()
-	killed := time.AfterFunc(longestEnding, func() { _ = syscall.Kill(-p.command.Process.Pid, syscall.SIGKILL) })
+	waitedWhenKilled := make(chan time.Duration, 1)
+	killed := time.AfterFunc(longestEnding, func() {
+		waited, _ := p.waited()
+		waitedWhenKilled <- waited
+		_ = syscall.Kill(-p.command.Process.Pid, syscall.SIGKILL)
+	})
 	var differences []string
 	for result := range p.results {
 		differences = append(differences, "the program prints one line too many: "+short(string(result)))
 	}
-	err := p.command.Wait()
+	exit := p.command.Wait()
 	if !killed.Stop() {
-		return append(differences, "the program does not end after the last call")
+		return append(differences, "the program does not end after the last call"), <-waitedWhenKilled, err
 	}
-	if err != nil {
+	if exit != nil {
 		said := strings.TrimSpace(p.stderr.String())
-		differences = append(differences, fmt.Sprintf("the program ends with %v: %s", err, said[max(0, len(said)-500):]))
+		differences = append(differences, fmt.Sprintf("the program ends with %v: %s", exit, said[max(0, len(said)-500):]))
 	}
-	return differences
+	return differences, waited, err
 }
 
 func waitUntil(atMost time.Duration, holds func() bool) bool {

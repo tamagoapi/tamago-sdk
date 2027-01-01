@@ -71,6 +71,14 @@ only. It names each difference.
   environment names (`HTTPS_PROXY`), so it sees a connection that goes
   elsewhere, from an HTTP client that reads that setting.
 
+A busy machine can hold a right caller up for seconds, and then the caller
+differs from the case. So the runner asks Linux how long the program and the
+runner waited for a processor. When that is a quarter of a second or more, a
+play that differs is played again, up to 10 plays in all, and the runner says
+so. A play that differs without such a wait counts at once. So does a request
+sent too soon while every call before it gave its listed result: no wait can
+cause that. A wrong caller differs in every play.
+
 The runner makes no request to the site. When it reads a case, it checks that
 the site is asked for what the steps say, that the caller hands on what the
 site served, and that the request of `then_fetch` carries every cookie, the new

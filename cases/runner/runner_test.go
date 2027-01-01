@@ -1,10 +1,13 @@
 package main
 
 import (
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const casesFolder = ".."
@@ -159,6 +162,172 @@ func TestAResultAfterTheTimeLimitIsCaught(t *testing.T) {
 	language := Language{Run: []string{"sh", "-c", "echo '{\"ready\":true}'; read -r line; echo '{}'; read -r line; sleep 4; echo '{}'; cat"}}
 	said, passed := playsAll(t, language, theCase(t, "sensor/busy-again-and-again"))
 	if passed || !strings.Contains(said, "longer than the time limit of 2.9") {
+		t.Fatalf("the runner said:\n%s", said)
+	}
+}
+
+func TestOnlyAPlayTheMachineMadeLateIsPlayedAgain(t *testing.T) {
+	passes, late := outcome{waited: time.Hour}, outcome{differences: []string{"late"}, waited: waitThatMakesAPlayLate}
+	onTime := outcome{differences: []string{"on time"}, waited: waitThatMakesAPlayLate - 1}
+	tooSoon := outcome{differences: []string{"too soon"}, tooSoon: true, waited: time.Hour}
+	for name, listed := range map[string]struct {
+		plays         []outcome
+		played, again int
+		passes        bool
+	}{
+		"a pass counts, however late":              {[]outcome{passes}, 1, 0, true},
+		"a difference on time counts at once":      {[]outcome{onTime, passes}, 1, 0, false},
+		"a request too soon counts, however late":  {[]outcome{tooSoon, passes}, 1, 0, false},
+		"a late difference is played again":        {[]outcome{late, late, passes}, 3, 2, true},
+		"a difference on time ends the late plays": {[]outcome{late, onTime, passes}, 2, 1, false},
+		"a caller that is late every time fails":   {slices.Repeat([]outcome{late}, mostPlays+1), mostPlays, mostPlays - 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			played := 0
+			last, again, err := playUntilItCounts(func() (outcome, error) {
+				played++
+				return listed.plays[played-1], nil
+			})
+			if err != nil || played != listed.played || len(again) != listed.again || (len(last.differences) == 0) != listed.passes {
+				t.Fatalf("played %d times, %d of them again, and ended with %v, %v", played, len(again), last, err)
+			}
+		})
+	}
+}
+
+func TestTooSoonIsCertainOnlyWhileThePlayIsInStep(t *testing.T) {
+	busy := Exchange{AnswersWith: "busy_without_retry_after", Answer: &notInTheCase}
+	for name, listed := range map[string]struct {
+		does    func(asksACall, asksForTheRules func(), tamago *Tamago)
+		certain bool
+	}{
+		"a call asks a busy Tamago at once": {func(asksACall, _ func(), tamago *Tamago) {
+			tamago.startsACall()
+			asksACall()
+			asksACall()
+		}, true},
+		"a call follows one that gave up": {func(asksACall, _ func(), tamago *Tamago) {
+			tamago.startsACall()
+			asksACall()
+			tamago.endsACall(false)
+			tamago.startsACall()
+			asksACall()
+			asksACall()
+		}, false},
+		"a call follows one that got what the case lists": {func(asksACall, _ func(), tamago *Tamago) {
+			tamago.startsACall()
+			asksACall()
+			tamago.endsACall(true)
+			tamago.startsACall()
+			asksACall()
+		}, false},
+		"the rules are asked for twice between calls": {func(_, asksForTheRules func(), _ *Tamago) {
+			asksForTheRules()
+			asksForTheRules()
+		}, true},
+		"a call without rules asks for them itself": {func(_, asksForTheRules func(), tamago *Tamago) {
+			asksForTheRules()
+			tamago.startsACall()
+			asksForTheRules()
+			tamago.endsACall(true)
+			asksForTheRules()
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tamago := &Tamago{rulesEvery: time.Minute, calls: []Exchange{busy, busy, busy}}
+			tamago.isMadeNow()
+			asksACall := func() {
+				tamago.answerACall(httptest.NewRequest("POST", "/", nil), nil, time.Now())
+				tamago.lastCallAnswered = time.Now()
+			}
+			asksForTheRules := func() {
+				tamago.answerWithRules(httptest.NewRequest("GET", rulesPath, nil), nil, time.Now())
+			}
+			listed.does(asksACall, asksForTheRules, tamago)
+			if certain := tamago.wasAskedTooSoon(); certain != listed.certain {
+				t.Fatalf("certain: %v, after %v", certain, tamago.allDifferences())
+			}
+		})
+	}
+}
+
+func TestAPlayCountsItsOwnWaits(t *testing.T) {
+	began := time.Now()
+	allBefore := func(seen waits, _ int) error {
+		seen["runner"] = time.Hour
+		return nil
+	}
+	allTheTime := func(seen waits, _ int) error {
+		seen["program"] = time.Since(began)
+		return nil
+	}
+	for name, listed := range map[string]struct {
+		script        string
+		look          look
+		least, atMost time.Duration
+	}{
+		"not those before a program that fails at its start":  {"exit 0", allBefore, 0, 0},
+		"not those before a program that answers wrongly":     {"echo '{\"ready\":true}'; while read -r line; do echo '{}'; done", allBefore, 0, 0},
+		"also those of a program that does not end by itself": {"echo '{\"ready\":true}'; while read -r line; do echo '{}'; done; exec sleep 60", allTheTime, longestEnding, time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			trust, err := newTrust(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := play(theCase(t, "sensor/known-script-hash")[0], Language{Run: []string{"sh", "-c", listed.script}}, casesFolder, true, trust, listed.look)
+			if err != nil || len(got.differences) == 0 || got.waited < listed.least || got.waited > listed.atMost {
+				t.Fatalf("waited %v, %v, with %v", got.waited, err, got.differences)
+			}
+		})
+	}
+}
+
+func TestAWaitCountsAlsoOnceItsThreadHasEnded(t *testing.T) {
+	process := t.TempDir()
+	thread := func(name, schedstat string) {
+		if err := os.MkdirAll(filepath.Join(process, "task", name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(process, "task", name, "schedstat"), []byte(schedstat), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := waits{}
+	look := func(wanted time.Duration) {
+		t.Helper()
+		if err := seen.lookAt(process); err != nil || seen.total() != wanted {
+			t.Fatalf("wanted %v, got %v, %v", wanted, seen.total(), err)
+		}
+	}
+	thread("1", "5 100 1\n")
+	thread("2", "5 7000 1\n")
+	look(7100)
+	if err := os.RemoveAll(filepath.Join(process, "task", "2")); err != nil {
+		t.Fatal(err)
+	}
+	thread("1", "5 400 1\n")
+	look(7400)
+}
+
+func TestACallerKeptWaitingForAProcessorIsPlayedAgain(t *testing.T) {
+	t.Parallel()
+	starved := filepath.Join(t.TempDir(), "starved")
+	language := Language{Run: []string{"sh", "-c", `
+		mkdir "$1/$$" 2> /dev/null
+		if [ "$(ls "$1" | wc -l)" -gt 2 ]; then exec "$0"; fi
+		echo '{"ready":true}'; read -r line; echo '{}'; read -r line
+		one=$(taskset -cp $$ | sed 's/.*[ ,-]//')
+		taskset -cp "$one" $$ > /dev/null
+		for each in 1 2 3 4; do timeout 3 sh -c 'while :; do :; done' > /dev/null & done
+		turns=0; while [ $turns -lt 60000 ]; do turns=$((turns + 1)); done
+		echo '{}'; cat > /dev/null`, filepath.Join(builtStandIn, "stand-in"), starved}}
+	if err := os.Mkdir(starved, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	said, passed := playsAll(t, language, theCase(t, "sensor/known-script-hash"))
+	if !passed || strings.Count(said, "played again, after ") != 2 {
 		t.Fatalf("the runner said:\n%s", said)
 	}
 }

@@ -21,7 +21,7 @@ FILES = {"LICENSE", "README.md", "check", "test-check", ".githooks/pre-push",
          "NAMES.md", "cases/README.md", "cases/languages.json",
          "cases/go.mod", "cases/go.sum",
          "cases/runner/main.go", "cases/runner/case.go", "cases/runner/play.go",
-         "cases/runner/tamago.go", "cases/runner/trust.go", "cases/runner/runner_test.go",
+         "cases/runner/tamago.go", "cases/runner/trust.go", "cases/runner/waited.go", "cases/runner/runner_test.go",
          "cases/stand-in/main.go", "cases/stand-in/tamago.go", "cases/stand-in/visit.go",
          "go/README.md", "go/go.mod", "go/go.sum", "go/tamago.go", "go/client.go", "go/failures.go",
          "go/page.go", "go/rules.go", "go/visit.go", "go/utmvc.go", "go/reese84.go",
@@ -583,7 +583,7 @@ def check_cases(languages):
     if not languages:
         check_go_format(folder)
         run_in(folder, "go", "vet", "./...")
-        run_in(folder, "go", "test", "-count=1", "./...")
+        run_in(folder, "go", "test", "-count=1", "-timeout=30m", "./...")
     run_in(folder, "go", "run", "./runner", *languages)
 
 

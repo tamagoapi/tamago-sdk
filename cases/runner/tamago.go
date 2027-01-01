@@ -53,6 +53,9 @@ type Tamago struct {
 	callsAsked       int
 	rulesAsked       int
 	busyFor          time.Duration
+	inACall          bool
+	outOfStep        bool
+	askedTooSoon     bool
 	lastCallAnswered time.Time
 	madeAt           time.Time
 	open             map[net.Conn]bool
@@ -193,6 +196,7 @@ func (t *Tamago) answerACall(r *http.Request, body []byte, arrived time.Time) *A
 	if t.busyFor > 0 {
 		waited := arrived.Sub(t.lastCallAnswered)
 		if waited < t.busyFor-timerSlack {
+			t.askedTooSoon = t.askedTooSoon || !t.outOfStep
 			t.differs("request %d, %s: sent %.1f seconds after `busy`, before %.0f have passed", number, exchange, waited.Seconds(), t.busyFor.Seconds())
 		}
 		if waited > t.busyFor+latestAfterAWait {
@@ -219,6 +223,9 @@ func busyFor(exchange Exchange) time.Duration {
 func (t *Tamago) answerWithRules(r *http.Request, body []byte, arrived time.Time) *Answer {
 	t.rulesAsked++
 	number := t.rulesAsked
+	if number > 1 && t.inACall {
+		t.outOfStep = true
+	}
 	exchange := Exchange{AnswersWith: "page_parsing_rules", Answer: &rulesOfACaseWithout}
 	exchange.IsAsked.Method, exchange.IsAsked.Path = "GET", t.path+rulesPath+"?form=1"
 	exchange.IsAsked.Headers = map[string]string{"x-api-key": t.apiKey}
@@ -231,6 +238,7 @@ func (t *Tamago) answerWithRules(r *http.Request, body []byte, arrived time.Time
 		t.differs("%s: the case lists %d", place, max(1, len(t.rules)))
 	}
 	if since, soonest := arrived.Sub(t.madeAt), time.Duration(number-1)*t.rulesEvery; since < soonest-timerSlack {
+		t.askedTooSoon = t.askedTooSoon || !t.outOfStep
 		t.differs("%s: sent %.1f seconds after Tamago was made, sooner than every %.0f", place, since.Seconds(), t.rulesEvery.Seconds())
 	}
 	return exchange.Answer
@@ -349,6 +357,27 @@ func (t *Tamago) hasBeenAskedForRules(times int) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.rulesAsked >= times
+}
+
+func (t *Tamago) startsACall() (askedBefore int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.busyFor = 0
+	t.inACall = true
+	return t.callsAsked
+}
+
+func (t *Tamago) endsACall(asListed bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.inACall = false
+	t.outOfStep = t.outOfStep || !asListed
+}
+
+func (t *Tamago) wasAskedTooSoon() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.askedTooSoon
 }
 
 func (t *Tamago) progress() (callsAsked int, lastCallAnswered time.Time) {
