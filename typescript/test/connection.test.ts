@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -106,14 +106,41 @@ test("a call ends at the time limit when no answer comes", async (t) => {
   assert.ok(took > 400 && took < 10_000, `it took ${took} ms`);
 });
 
+const program = (address: string, ...more: string[]) => [
+  join(import.meta.dirname, "makes-tamago.ts"),
+  address,
+  ...more,
+];
+const environment = { ...process.env, NODE_EXTRA_CA_CERTS: certificateFile };
+
 const run = async (address: string, ...more: string[]) => {
-  const program = [join(import.meta.dirname, "makes-tamago.ts"), address, ...more];
-  const env = { ...process.env, NODE_EXTRA_CA_CERTS: certificateFile };
-  const { stdout } = await promisify(execFile)(process.execPath, program, {
-    env,
+  const { stdout } = await promisify(execFile)(process.execPath, program(address, ...more), {
+    env: environment,
     timeout: 30_000,
   });
   return stdout;
+};
+
+const runUntilTheRulesAreAsked = async (address: string, asked: () => boolean) => {
+  const child = spawn(process.execPath, program(address, "waits"), {
+    env: environment,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  let stdout = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  const timeout = setTimeout(() => child.kill("SIGKILL"), 30_000);
+  try {
+    await until(asked);
+    child.stdin.end();
+    const [code, signal] = await once(child, "close");
+    return { stdout, code, signal };
+  } finally {
+    clearTimeout(timeout);
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
 };
 
 test("Tamago lets the program end, before a call and after one", async (t) => {
@@ -131,8 +158,14 @@ for (const offersHttp2 of [true, false]) {
     const { address, rules, rulesAsked } = await startStandIn(t, undefined, offersHttp2);
     rules.answer = undefined;
     const started = performance.now();
-    assert.equal(await run(address, "waits"), "");
+    const { stdout, code, signal } = await runUntilTheRulesAreAsked(
+      address,
+      () => rulesAsked.length === 1,
+    );
     const took = performance.now() - started;
+    assert.equal(stdout, "");
+    assert.equal(code, 0);
+    assert.equal(signal, null);
     assert.equal(rulesAsked.length, 1);
     assert.ok(took < 15_000, `it took ${took} ms`);
   });

@@ -61,7 +61,7 @@ FILES |= {"typescript/" + name for name in (
     "tsconfig.json", "tsconfig.build.json",
     "src/connection.ts", "src/failures.ts", "src/index.ts", "src/page.ts", "src/rules.ts",
     "src/tamago.ts", "src/visit.ts",
-    "test/caller.ts", "test/connection.test.ts", "test/example.test.ts", "test/makes-tamago.ts",
+    "test/caller.ts", "test/connection.test.ts", "test/example.test.ts", "test/made.ts", "test/makes-tamago.ts",
     "test/printing.test.ts", "test/stand-in.ts", "test/to-the-stand-in.ts",
     "test/utmvc.test.ts", "test/reese84.test.ts", "test/visits.test.ts",
 )}
